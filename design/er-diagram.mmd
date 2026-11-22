@@ -1,29 +1,4 @@
-%% ==============================================================================
-%% Project:      PayLink – Bill-Payment & Digital Wallet Backend
-%% Diagram:      Entity-Relationship (ER) Diagram (Database Design)
-%% Author:       Person 1 (P1 – Product & Requirements Lead)
-%% Date:         November 2026
-%% Phase:        Phase 1 Deliverable
-%% Status:       Converted from PlantUML to Mermaid erDiagram syntax
-%% Note on P2:   P2's domain class diagram has not yet been pushed to the repository.
-%%               This ER diagram serves as a comprehensive first draft. All entity
-%%               names and relationships follow the shared glossary and Section 2.6
-%%               business rules. Review and alignment will occur upon P2's push.
-%%
-%% Core Architectural Rules Reflected:
-%% 1. Money is always exact decimal (DECIMAL(12,2)) in Egyptian Pounds (EGP).
-%% 2. Balances are derived from immutable ledger entries (double-entry design).
-%%    Held balance is mathematically derived from active hold ledger entries.
-%% 3. Payment states strictly follow brief Section 2.5:
-%%    Initiated, FundsHeld, SentToBiller, Completed, Failed, Unknown, Rejected, Refunded.
-%% 4. Contains 14 normalized tables (exceeds minimum requirement of 10 tables).
-%% ==============================================================================
-
 erDiagram
-
-    %% --------------------------------------------------------------------------
-    %% 1. Users & Authentication
-    %% --------------------------------------------------------------------------
     users {
         bigint id PK "generated"
         varchar(20) phone_number UK "unique phone number"
@@ -37,9 +12,6 @@ erDiagram
         timestamp updated_at
     }
 
-    %% --------------------------------------------------------------------------
-    %% 2. Customer Profiles (FR-1, FR-2)
-    %% --------------------------------------------------------------------------
     customers {
         bigint id PK, FK "FK -> users.id"
         varchar(20) verification_level "BASIC, VERIFIED"
@@ -48,10 +20,43 @@ erDiagram
         decimal(12,2) daily_payment_limit "5000.00 Basic or 30000.00 Verified"
     }
 
-    %% --------------------------------------------------------------------------
-    %% 3. Agent Profiles (FR-4, FR-17)
-    %% --------------------------------------------------------------------------
-    agents {
+    agents {I have an issue with my ER diagram files. You originally created a file named "ER-Diagram.mmd", but GitHub does not display it properly. I then created another file with a ".md" extension, but the diagram still does not appear.
+
+Please investigate the actual cause of this issue and fix it.
+
+Follow these steps:
+
+1. Inspect both "ER-Diagram.mmd" and the new Markdown file.
+
+2. Check whether the Mermaid ER diagram syntax is valid and compatible with GitHub's Mermaid rendering.
+
+3. Check the file extensions, file locations, Markdown formatting, and Mermaid code fences.
+
+4. Identify the exact reason why GitHub is not rendering the diagram.
+
+5. Fix the existing files without unnecessarily changing the ER diagram structure, entities, relationships, or content.
+
+6. Make sure the final Markdown file uses the correct Mermaid code block format:
+   
+   erDiagram
+    ...
+
+7. Verify that the final file is suitable for rendering directly on GitHub.
+
+Important:
+
+- Do not create duplicate files unless absolutely necessary.
+- Do not redesign or simplify the ER diagram.
+- Do not modify the database design or remove any relationships.
+- Do not introduce advanced or unnecessary syntax.
+- Keep the solution simple and compatible with GitHub.
+
+When finished, tell me:
+
+- What was causing the problem?
+- Which files did you modify?
+- What exactly did you change?
+- Is the diagram now ready to render on GitHub?
         bigint id PK, FK "FK -> users.id"
         varchar(150) agency_name
         varchar(50) terminal_id UK "unique POS terminal ID"
@@ -59,9 +64,6 @@ erDiagram
         varchar(255) location_address
     }
 
-    %% --------------------------------------------------------------------------
-    %% 4. Wallets (FR-3, FR-5)
-    %% --------------------------------------------------------------------------
     wallets {
         bigint id PK "generated"
         bigint user_id FK, UK "FK -> users.id, unique"
@@ -71,9 +73,6 @@ erDiagram
         timestamp updated_at
     }
 
-    %% --------------------------------------------------------------------------
-    %% 5. Ledger Entries (FR-5, Double-Entry / Immutable Balance History)
-    %% --------------------------------------------------------------------------
     ledger_entries {
         bigint id PK "generated"
         bigint wallet_id FK "FK -> wallets.id"
@@ -88,9 +87,6 @@ erDiagram
         timestamp created_at "Immutable timestamp"
     }
 
-    %% --------------------------------------------------------------------------
-    %% 6. Billers Catalog (FR-6, FR-15)
-    %% --------------------------------------------------------------------------
     billers {
         bigint id PK "generated"
         varchar(50) biller_code UK "ELECTROCO, AQUACO, TOPUPNET, NETCO"
@@ -102,25 +98,19 @@ erDiagram
         timestamp updated_at
     }
 
-    %% --------------------------------------------------------------------------
-    %% 7. Biller Services (FR-6, FR-7)
-    %% --------------------------------------------------------------------------
     biller_services {
         bigint id PK "generated"
         bigint biller_id FK "FK -> billers.id"
-        varchar(50) service_code "e.g. POSTPAID_ELECTRICITY, PREPAID_TOPUP"
+        varchar(50) service_code "POSTPAID_ELECTRICITY, PREPAID_TOPUP"
         varchar(100) service_name
         decimal(12,2) min_amount "Global min >= 5.00 EGP"
         decimal(12,2) max_amount "Global max <= 10000.00 EGP"
-        text required_fields_spec "JSON schema for required fields (meter_number, phone, regex)"
+        text required_fields_spec "JSON schema for required fields"
         varchar(20) status "ACTIVE, DISABLED"
         timestamp created_at
         timestamp updated_at
     }
 
-    %% --------------------------------------------------------------------------
-    %% 8. Payments (FR-8, FR-9, FR-10, FR-11, FR-12, FR-13, FR-14)
-    %% --------------------------------------------------------------------------
     payments {
         bigint id PK "generated"
         varchar(64) payment_reference UK "Unique payment reference"
@@ -130,7 +120,7 @@ erDiagram
         bigint service_id FK "FK -> biller_services.id"
         bigint agent_id FK "FK -> agents.id, nullable"
         varchar(100) biller_reference "Returned transaction ID from biller"
-        varchar(100) customer_account_number "Meter number, phone number, etc."
+        varchar(100) customer_account_number "Meter number, phone number"
         decimal(12,2) bill_amount
         decimal(12,2) service_fee
         decimal(12,2) agent_commission "40% of service fee if agent present"
@@ -142,9 +132,6 @@ erDiagram
         timestamp updated_at
     }
 
-    %% --------------------------------------------------------------------------
-    %% 9. Payment State History (FR-11, Audit Trail for State Machine)
-    %% --------------------------------------------------------------------------
     payment_state_history {
         bigint id PK "generated"
         bigint payment_id FK "FK -> payments.id"
@@ -155,9 +142,6 @@ erDiagram
         timestamp created_at
     }
 
-    %% --------------------------------------------------------------------------
-    %% 10. Fee Rules (FR-16, Configurable Pricing & Promotion)
-    %% --------------------------------------------------------------------------
     fee_rules {
         bigint id PK "generated"
         bigint biller_id FK "FK -> billers.id, nullable"
@@ -176,9 +160,6 @@ erDiagram
         timestamp created_at
     }
 
-    %% --------------------------------------------------------------------------
-    %% 11. Notifications (FR-22, FR-23)
-    %% --------------------------------------------------------------------------
     notifications {
         bigint id PK "generated"
         bigint user_id FK "FK -> users.id"
@@ -193,9 +174,6 @@ erDiagram
         timestamp created_at
     }
 
-    %% --------------------------------------------------------------------------
-    %% 12. Settlement Records (FR-26, Reconciliation from Daily Batch Files)
-    %% --------------------------------------------------------------------------
     settlement_records {
         bigint id PK "generated"
         bigint biller_id FK "FK -> billers.id"
@@ -209,9 +187,6 @@ erDiagram
         timestamp processed_at
     }
 
-    %% --------------------------------------------------------------------------
-    %% 13. Audit Log (FR-25, Security & Privileged Operation Auditing)
-    %% --------------------------------------------------------------------------
     audit_log {
         bigint id PK "generated"
         bigint actor_id FK "FK -> users.id, nullable"
@@ -224,9 +199,6 @@ erDiagram
         timestamp created_at "Immutable"
     }
 
-    %% --------------------------------------------------------------------------
-    %% 14. Refund Requests (FR-27, Customer Dispute & Support Approval)
-    %% --------------------------------------------------------------------------
     refund_requests {
         bigint id PK "generated"
         bigint payment_id FK, UK "FK -> payments.id, unique"
@@ -239,25 +211,17 @@ erDiagram
         timestamp created_at
     }
 
-    %% ==========================================================================
-    %% Entity Relationships
-    %% ==========================================================================
-
-    %% User specializations
     users ||--o| customers : "specializes as"
     users ||--o| agents : "specializes as"
     users ||--|| wallets : "owns"
 
-    %% Wallet & Ledger (Held balance derived from ledger_entries)
     wallets ||--o{ ledger_entries : "maintains history"
     wallets ||--o{ payments : "funds"
 
-    %% Biller Catalog hierarchy
     billers ||--o{ biller_services : "offers"
     billers ||--o{ fee_rules : "configures"
     biller_services ||--o{ fee_rules : "refines"
 
-    %% Payments associations
     billers ||--o{ payments : "receives"
     biller_services ||--o{ payments : "categorizes"
     agents ||--o{ payments : "facilitates with commission"
@@ -266,12 +230,10 @@ erDiagram
     payments ||--o{ notifications : "triggers"
     users ||--o{ notifications : "receives"
 
-    %% Reconciliation & Audit
     billers ||--o{ settlement_records : "provides file"
     payments ||--o{ settlement_records : "reconciled in"
     users ||--o{ audit_log : "performs action"
 
-    %% Refund management
     payments ||--o| refund_requests : "disputed by"
     customers ||--o{ refund_requests : "submits"
     users ||--o{ refund_requests : "reviews"
