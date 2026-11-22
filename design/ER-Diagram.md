@@ -1,3 +1,4 @@
+```mermaid
 %% ==============================================================================
 %% Project:      PayLink – Bill-Payment & Digital Wallet Backend
 %% Diagram:      Entity-Relationship (ER) Diagram (Database Design)
@@ -18,7 +19,6 @@
 %%    Initiated, FundsHeld, SentToBiller, Completed, Failed, Unknown, Rejected, Refunded.
 %% 4. Contains 14 normalized tables (exceeds minimum requirement of 10 tables).
 %% ==============================================================================
-
 erDiagram
 
     %% --------------------------------------------------------------------------
@@ -45,7 +45,7 @@ erDiagram
         varchar(20) verification_level "BASIC, VERIFIED"
         varchar(14) national_id UK "unique, nullable for basic"
         timestamp kyc_verified_at "null until verified"
-        decimal(12,2) daily_payment_limit "5000.00 Basic or 30000.00 Verified"
+        decimal_12_2 daily_payment_limit "5000.00 Basic or 30000.00 Verified"
     }
 
     %% --------------------------------------------------------------------------
@@ -55,7 +55,7 @@ erDiagram
         bigint id PK, FK "FK -> users.id"
         varchar(150) agency_name
         varchar(50) terminal_id UK "unique POS terminal ID"
-        decimal(5,4) commission_rate "Fixed at 0.4000 (40% of service fee)"
+        decimal_5_4 commission_rate "Fixed at 0.4000 (40% of service fee)"
         varchar(255) location_address
     }
 
@@ -80,7 +80,7 @@ erDiagram
         varchar(10) entry_type "CREDIT, DEBIT"
         varchar(15) balance_type "AVAILABLE, HELD"
         varchar(30) operation_type "TOPUP, PAYMENT_HOLD, HOLD_RELEASE, PAYMENT_SETTLE, FEE_CHARGE, COMMISSION_CREDIT, REFUND"
-        decimal(12,2) amount "Always positive exact decimal"
+        decimal_12_2 amount "Always positive exact decimal"
         varchar(3) currency "Always EGP"
         varchar(100) reference_id "Linked payment_reference or topup_reference"
         bigint payment_id FK "FK -> payments.id, nullable"
@@ -110,8 +110,8 @@ erDiagram
         bigint biller_id FK "FK -> billers.id"
         varchar(50) service_code "e.g. POSTPAID_ELECTRICITY, PREPAID_TOPUP"
         varchar(100) service_name
-        decimal(12,2) min_amount "Global min >= 5.00 EGP"
-        decimal(12,2) max_amount "Global max <= 10000.00 EGP"
+        decimal_12_2 min_amount "Global min >= 5.00 EGP"
+        decimal_12_2 max_amount "Global max <= 10000.00 EGP"
         text required_fields_spec "JSON schema for required fields (meter_number, phone, regex)"
         varchar(20) status "ACTIVE, DISABLED"
         timestamp created_at
@@ -131,10 +131,10 @@ erDiagram
         bigint agent_id FK "FK -> agents.id, nullable"
         varchar(100) biller_reference "Returned transaction ID from biller"
         varchar(100) customer_account_number "Meter number, phone number, etc."
-        decimal(12,2) bill_amount
-        decimal(12,2) service_fee
-        decimal(12,2) agent_commission "40% of service fee if agent present"
-        decimal(12,2) total_amount "bill_amount + service_fee"
+        decimal_12_2 bill_amount
+        decimal_12_2 service_fee
+        decimal_12_2 agent_commission "40% of service fee if agent present"
+        decimal_12_2 total_amount "bill_amount + service_fee"
         varchar(3) currency "Always EGP"
         varchar(30) current_state "Initiated, FundsHeld, SentToBiller, Completed, Failed, Unknown, Rejected, Refunded"
         int retry_count "Re-queries for Unknown 0..3"
@@ -163,12 +163,12 @@ erDiagram
         bigint biller_id FK "FK -> billers.id, nullable"
         bigint service_id FK "FK -> biller_services.id, nullable"
         varchar(30) fee_type "FIXED, PERCENTAGE, TIERED"
-        decimal(12,2) fixed_amount "2.50 EGP for Electricity and Water"
-        decimal(5,4) percentage_rate "0.0150 (1.5%) for Mobile Top-up"
-        decimal(12,2) min_fee "1.00 EGP for Mobile Top-up"
-        decimal(12,2) tier_threshold "200.00 EGP for Internet"
-        decimal(12,2) tier_below_fee "2.00 EGP"
-        decimal(12,2) tier_above_fee "4.00 EGP"
+        decimal_12_2 fixed_amount "2.50 EGP for Electricity and Water"
+        decimal_5_4 percentage_rate "0.0150 (1.5%) for Mobile Top-up"
+        decimal_12_2 min_fee "1.00 EGP for Mobile Top-up"
+        decimal_12_2 tier_threshold "200.00 EGP for Internet"
+        decimal_12_2 tier_below_fee "2.00 EGP"
+        decimal_12_2 tier_above_fee "4.00 EGP"
         boolean is_promotional "True during promotion period (fee = 0)"
         timestamp promo_start_date
         timestamp promo_end_date
@@ -203,7 +203,7 @@ erDiagram
         date settlement_date
         varchar(100) biller_payment_reference
         bigint paylink_payment_id FK "FK -> payments.id, nullable"
-        decimal(12,2) amount
+        decimal_12_2 amount
         varchar(30) reconciliation_status "MATCHED, DISCREPANCY_AMOUNT, MISSING_IN_PAYLINK, MISSING_IN_BILLER"
         text discrepancy_details
         timestamp processed_at
@@ -275,3 +275,4 @@ erDiagram
     payments ||--o| refund_requests : "disputed by"
     customers ||--o{ refund_requests : "submits"
     users ||--o{ refund_requests : "reviews"
+```
