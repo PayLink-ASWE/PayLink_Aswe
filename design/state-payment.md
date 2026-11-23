@@ -29,10 +29,10 @@ stateDiagram-v2
     Initiated : Validation, limit check, and fraud screening
     FundsHeld : Funds reserved in ledger (available to held balance; not spent yet)
     SentToBiller : Request dispatched to external biller adapter
-    Completed : Biller confirmed; held funds captured as charge; fee & commission recorded
+    Completed : Biller confirmed, held funds captured as charge, fee and commission recorded
     Failed : Biller refused payment or non-receipt confirmed
-    Unknown : Biller call timed out (>10s); funds remain held; re-queried at 1, 5, 15 min
-    Rejected : Pre-check failed; no funds were held
+    Unknown : Biller call timed out (>10s), funds remain held, re-queried at 1, 5, 15 min
+    Rejected : Pre-check failed, no funds were held
     Refunded : Hold released in ledger back to available balance
 
     Initiated --> FundsHeld : Fraud checks pass and wallet has enough funds
