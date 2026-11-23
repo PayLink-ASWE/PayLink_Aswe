@@ -1,11 +1,5 @@
 # PayLink Payment Lifecycle State Machine
 
-**Project:** PayLink – Utility Bill-Payment & Digital Wallet Backend  
-**Diagram:** Payment Lifecycle State Machine Diagram  
-**Author:** Person 2 (P2 – Architecture Lead, Core Domain)  
-**Phase:** Phase 1 Deliverable  
-**Specification Reference:** Student Brief Section 2.5 (Payment Life Cycle) & Section 2.6 (Business Rules)  
-
 ---
 
 ## Overview & Lifecycle Rules
@@ -27,7 +21,7 @@ stateDiagram-v2
     [*] --> Initiated : Customer initiates payment request
 
     Initiated : Validation, limit check, and fraud screening
-    FundsHeld : Funds reserved in ledger (available to held balance; not spent yet)
+    FundsHeld : Funds reserved in ledger (available to held balance, not spent yet)
     SentToBiller : Request dispatched to external biller adapter
     Completed : Biller confirmed, held funds captured as charge, fee and commission recorded
     Failed : Biller refused payment or non-receipt confirmed
