@@ -1,9 +1,9 @@
-# PayLink – User Stories (US-10 to US-16)
+# PayLink – User Stories (US-10 to US-16, US-24 to US-30)
 
 **Project:** PayLink – Utility Bill-Payment & Digital Wallet Backend  
 **Document:** Functional Requirements Specification (Phase 1 Deliverable)  
-**Author / Role:** Person 2 (P2 – Architecture Lead, Core Domain)  
-**Assigned Scope:** FR-8 to FR-14 (Payment Core Domain & Biller Integration)  
+**Author / Role:** Person 2 (P2 – Architecture Lead, Core Domain) and Person 4 (P4 – Quality & DevOps Lead)  
+**Assigned Scope:** FR-8 to FR-14 (P2 – Payment Core Domain & Biller Integration) and FR-22 to FR-28 (P4 – Notifications, Configuration, Audit, Reconciliation, Refund Requests & Reporting)  
 **Specification Reference:** Student Brief Sections 2.2–2.6, 3.1 & 3.2  
 
 ---
@@ -19,6 +19,13 @@
 | **US-14** | FR-12 | **Must** | Funds held before biller call; released on failure | Payment Processing | Section 2.2 Step 5, Section 2.5, Section 2.7 #3 |
 | **US-15** | FR-13 | **Must** | Timeout becomes Unknown; re-queried by retry rules | Payment Processing | Section 2.5, Section 2.6, Section 2.7 #2 |
 | **US-16** | FR-14 | **Must** | TopUpNet callback handling; ignore duplicates | Biller Integration | Section 2.4, Section 2.7 #6 |
+| **US-24** | FR-22 | **Must** | SMS and push notifications on completion and failure | Notifications | Section 2.2 Step 8, Section 3.2 |
+| **US-25** | FR-23 | **Should** | Failed notification retried 3 times then marked undelivered | Notifications | Section 2.6, Section 2.7 #5, Section 3.2 |
+| **US-26** | FR-24 | **Should** | Admin edits fee and limit values without redeploy | Configuration | Section 2.6, Section 3.2 |
+| **US-27** | FR-25 | **Must** | Audit log for money movements and admin actions | Audit | Section 3.2, Section 3.3 |
+| **US-28** | FR-26 | **Should** | Daily reconciliation report from settlement file | Reconciliation | Section 2.2 Step 9, Section 2.7 #7, Section 3.2 |
+| **US-29** | FR-27 | **Could** | Customer requests refund; support approves | Payment Processing (refund request workflow) | Section 2.5, Section 3.2 |
+| **US-30** | FR-28 | **Could** | Admin views daily totals | Reporting / Admin | Section 3.2 |
 
 ---
 
@@ -263,3 +270,238 @@
   - **Given** an incoming callback to the webhook endpoint
   - **When** the callback signature or authentication token is invalid
   - **Then** the system rejects the callback and leaves the payment state unchanged.
+
+---
+
+## 3. P4 User Stories & Acceptance Criteria (US-24 to US-30)
+*Note: Person 4 is exclusively responsible for authoring user stories US-24 through US-30 covering Notifications, Configuration, Audit, Reconciliation, Refund Requests and Reporting (FR-22 through FR-28). Acceptance criteria are strictly structured using the Given / When / Then format.*
+
+---
+
+### US-24: Payment Result Notifications (SMS and Push)
+- **Requirement Ref:** FR-22
+- **Priority:** Must
+- **Lifecycle Module:** Notifications
+- **Brief Reference:** Section 2.2 Step 8, Section 3.2
+
+**User Story:**
+> **As a** customer,  
+> **I want to** receive an SMS and a push message when my payment completes or fails,  
+> **So that** I know the result without opening the app.
+
+**Acceptance Criteria:**
+
+- **AC-24.1 (Completion Notification):**
+  - **Given** a payment has just transitioned to `Completed`
+  - **When** the state transition is saved
+  - **Then** the system sends one SMS and one push message to the customer containing the biller, the amount in exact EGP and the unique payment reference.
+
+- **AC-24.2 (Failure Notification With Clear Reason):**
+  - **Given** a payment has transitioned to `Failed`
+  - **When** the state transition is saved
+  - **Then** the system sends an SMS to the customer with a clear reason (for example "biller refused the payment") and confirms that no funds were deducted.
+
+- **AC-24.3 (Unknown Is Not Reported as Failed):**
+  - **Given** a payment is in `Unknown` after the 10-second biller timeout
+  - **When** the customer checks the payment or the notification is generated
+  - **Then** the message states that the payment is still being processed and no failure or refund message is sent.
+
+---
+
+### US-25: Notification Retry
+- **Requirement Ref:** FR-23
+- **Priority:** Should
+- **Lifecycle Module:** Notifications
+- **Brief Reference:** Section 2.6, Section 2.7 #5, Section 3.2
+
+**User Story:**
+> **As a** customer,  
+> **I want to** have a failed SMS or push notification retried automatically,  
+> **So that** a short provider outage does not make me miss my payment receipt.
+
+**Acceptance Criteria:**
+
+- **AC-25.1 (Payment Unaffected by Notification Failure):**
+  - **Given** the SMS provider is unavailable when a payment reaches `Completed`
+  - **When** the notification is dispatched and fails
+  - **Then** the payment remains `Completed`, no ledger entry is changed, and the notification is queued for retry.
+
+- **AC-25.2 (Three Retries Then Undelivered):**
+  - **Given** a notification has failed its initial send
+  - **When** it is retried 3 times and every attempt fails
+  - **Then** the notification is marked `undelivered` and the failure is logged, with no further retries attempted.
+
+- **AC-25.3 (Successful Retry Stops Further Attempts):**
+  - **Given** a notification is waiting for retry
+  - **When** a retry succeeds and the provider answers OK
+  - **Then** the notification is marked `delivered` and the retry schedule is stopped.
+
+---
+
+### US-26: Edit Fee and Limit Values Without Redeploying
+- **Requirement Ref:** FR-24
+- **Priority:** Should
+- **Lifecycle Module:** Configuration
+- **Brief Reference:** Section 2.6, Section 3.2
+
+**User Story:**
+> **As an** admin,  
+> **I want to** edit fee and limit values at runtime,  
+> **So that** business rule changes, including promotions, take effect without a new deployment.
+
+**Acceptance Criteria:**
+
+- **AC-26.1 (Limit Change Takes Effect Immediately):**
+  - **Given** the basic daily payment limit is configured as 5,000.00 EGP
+  - **When** an admin changes it to 6,000.00 EGP and saves
+  - **Then** the next payment limit check uses 6,000.00 EGP without restarting or redeploying the application.
+
+- **AC-26.2 (Fee and Promotion Values Are Editable):**
+  - **Given** the configured fee values (2.50 EGP fixed for electricity and water, 1.5% with a 1.00 EGP minimum for mobile top-up, 2.00 EGP up to 200.00 EGP and 4.00 EGP above it for internet)
+  - **When** an admin edits a fee value or the start and end dates of the zero-fee promotion for one chosen biller
+  - **Then** subsequent inquiries and payments use the saved values while the calculation logic itself is unchanged.
+
+- **AC-26.3 (Invalid Values Rejected):**
+  - **Given** an admin enters a negative fee, a zero or negative limit, or a promotion end date before its start date
+  - **When** the admin saves the configuration
+  - **Then** the change is rejected with a validation message and the previous values remain active.
+
+- **AC-26.4 (Configuration Change Is Audited):**
+  - **Given** an admin has changed a fee or limit value
+  - **When** the change is saved
+  - **Then** an audit record is written with the admin identity, timestamp, old value and new value.
+
+---
+
+### US-27: Immutable Audit Log
+- **Requirement Ref:** FR-25
+- **Priority:** Must
+- **Lifecycle Module:** Audit
+- **Brief Reference:** Section 3.2, Section 3.3
+
+**User Story:**
+> **As a** support or compliance employee,  
+> **I want to** have every money movement and administrative action written to an append-only audit log,  
+> **So that** I can explain any balance or configuration change to a customer or a regulator.
+
+**Acceptance Criteria:**
+
+- **AC-27.1 (Money Movements Are Audited):**
+  - **Given** any money movement (top-up, hold, charge, fee capture, commission payout or refund)
+  - **When** the corresponding ledger entry is created
+  - **Then** an audit record is saved with who performed it, when, why, the action and the linked payment reference.
+
+- **AC-27.2 (Administrative Actions Are Audited):**
+  - **Given** an admin adds, edits or disables a biller, edits a fee or limit, or a support employee approves a refund request
+  - **When** the action is saved
+  - **Then** an audit record is written with the actor, timestamp and reason.
+
+- **AC-27.3 (Append-Only Log):**
+  - **Given** an existing audit record
+  - **When** any user attempts to edit or delete it
+  - **Then** the system refuses the operation and the original record remains unchanged.
+
+- **AC-27.4 (Audit Completeness):**
+  - **Given** all financial and administrative operations in a test run
+  - **When** the audit completeness check is executed across the ledger and the audit log
+  - **Then** 100% of money movements and 100% of administrative actions have a matching audit record with zero gaps.
+
+---
+
+### US-28: Daily Reconciliation Report
+- **Requirement Ref:** FR-26
+- **Priority:** Should
+- **Lifecycle Module:** Reconciliation
+- **Brief Reference:** Section 2.2 Step 9, Section 2.7 #7, Section 3.2
+
+**User Story:**
+> **As a** support employee,  
+> **I want to** receive a daily report comparing PayLink's payments with the biller's settlement file,  
+> **So that** I can find and review differences quickly.
+
+**Acceptance Criteria:**
+
+- **AC-28.1 (Matched Payment):**
+  - **Given** a settlement file lists a payment that PayLink records as `Completed` with the same reference and amount
+  - **When** the nightly reconciliation runs
+  - **Then** the payment is marked matched in the reconciliation report.
+
+- **AC-28.2 (Difference Flagged for Support):**
+  - **Given** a settlement file lists a payment that PayLink records as `Failed`
+  - **When** the nightly reconciliation runs
+  - **Then** the payment appears as a difference in the report for support review and no automatic refund is performed.
+
+- **AC-28.3 (Unknown Payment Resolved by Settlement File):**
+  - **Given** a payment is in `Unknown` after all three retries and the settlement file does not list it
+  - **When** reconciliation confirms non-receipt
+  - **Then** the payment transitions to `Failed` and the held funds are released to the customer's available balance through a ledger entry.
+
+- **AC-28.4 (Dated Daily Report):**
+  - **Given** settlement files were received for a business day
+  - **When** reconciliation completes for that day
+  - **Then** a dated report is produced containing matched payments, differences and a total count for each biller.
+
+---
+
+### US-29: Refund Request for a Completed Payment
+- **Requirement Ref:** FR-27
+- **Priority:** Could
+- **Lifecycle Module:** Payment Processing (refund request workflow)
+- **Brief Reference:** Section 2.5, Section 3.2
+
+**User Story:**
+> **As a** customer,  
+> **I want to** request a refund of a completed payment,  
+> **So that** I can recover money paid by mistake after support reviews the case.
+
+**Acceptance Criteria:**
+
+- **AC-29.1 (Request Saved as Pending):**
+  - **Given** a payment in `Completed` state
+  - **When** the customer submits a refund request with a reason
+  - **Then** the request is saved as `pending` with the payment reference, reason and timestamp, and is visible to support.
+
+- **AC-29.2 (Support Approval Returns Funds):**
+  - **Given** a pending refund request for a completed payment
+  - **When** support approves it
+  - **Then** the charged amount is returned to the customer's wallet with ledger entries, a `Refund` record linked to the original payment is created, and the customer is notified; the original `Completed` state remains terminal as required by Section 2.5.
+
+- **AC-29.3 (Refund Request Refused):**
+  - **Given** a payment that is `Rejected`, `Unknown` or already `Refunded`, or a payment that already has an approved refund
+  - **When** the customer submits a refund request
+  - **Then** the request is refused with a clear reason and no funds or ledger entries are created.
+
+- **AC-29.4 (Support Rejection):**
+  - **Given** a pending refund request
+  - **When** support rejects it with a reason
+  - **Then** the request is marked `rejected`, no money is moved, and the customer is notified of the decision.
+
+---
+
+### US-30: Daily Totals for Admin
+- **Requirement Ref:** FR-28
+- **Priority:** Could
+- **Lifecycle Module:** Reporting / Admin
+- **Brief Reference:** Section 3.2
+
+**User Story:**
+> **As an** admin,  
+> **I want to** view daily totals for the platform,  
+> **So that** I can follow revenue and operational problems without querying the database manually.
+
+**Acceptance Criteria:**
+
+- **AC-30.1 (Daily Totals):**
+  - **Given** payments were made during a day
+  - **When** the admin opens the daily summary for that day
+  - **Then** the system shows total payments, fees earned in exact EGP, commissions paid in exact EGP, and failures per biller.
+
+- **AC-30.2 (Empty Day):**
+  - **Given** no payments were made on a day
+  - **When** the admin opens that day's summary
+  - **Then** every monetary total is shown as 0.00 EGP and each biller shows zero failures.
+
+- **AC-30.3 (Promotion Totals):**
+  - **Given** a payment was completed during a promotion with a 0.00 EGP fee
+  - **When** daily totals are calculated
+  - **Then** that payment is counted in total payments while fees earned increases by 0.00 EGP.
