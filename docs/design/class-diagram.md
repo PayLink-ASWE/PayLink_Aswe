@@ -1,490 +1,289 @@
-# PayLink Domain Class Diagram
+# PayLink - Domain Class Diagram
 
 **Project:** PayLink – Utility Bill-Payment & Digital Wallet Backend  
-**Diagram:** Domain Class Diagram (Core Architecture & Design Patterns)  
-**Location:** `design/class-diagram.md`  
-**Author:** Person 2 (P2 – Architecture Lead, Core Domain)  
-**Phase:** Phase 1 Deliverable  
-**Specification Reference:** Student Brief Sections 2.2, 2.3, 2.4, 2.5, 2.6, 3.1 & 3.4  
+**Diagram:** Domain Class Diagram (Phase 1 Deliverable)  
+**Location:** `/docs/design/class-diagram.md`  
+**Phase:** Phase 1 Design Pack  
+**Architecture Style:** Hexagonal Modular Monolith (Python 3.12 + FastAPI + PostgreSQL)  
+**Specification References:** Student Brief Sections 2.1–2.7, 3.1, 3.2 (FR-1 to FR-28), 3.3 (NFR-1 to NFR-6)  
+**Status:** Approved by Team  
 
 ---
 
-## Architectural Highlights
+## 1. Description & Architectural Rules
 
-This class diagram models the structural domain architecture of the PayLink platform, embodying the team-approved design patterns, hexagonal modular monolith architecture, and financial integrity rules defined in the Student Brief:
+This diagram represents the core business domain entities of the **PayLink** utility bill payment and digital wallet system, their attributes, methods, and relationships. It strictly adheres to the **Student Brief** and the approved Phase 1 architectural standards:
 
-1. **Ledger-Derived Wallet Balances (Brief Section 2.3 & FR-5):**
-   `Wallet` exposes `availableBalance` and `heldBalance`, but these values are strictly computed by summing historical, immutable `LedgerEntry` records (`BalanceType.AVAILABLE` and `BalanceType.HELD`). Balances are **never directly overwritten** via mutable columns or SQL updates.
-   - `Wallet` has a **Composition** relationship (`*--`) with `LedgerEntry`, as the wallet owns its financial ledger history.
-   - `Payment` has a directed **Association** relationship (`-->`) with `LedgerEntry`, as a payment references the hold, settlement, fee, or release entries it generates, but does not own them.
+1. **Double-Entry Ledger & Derived Balances (Brief §2.3 & FR-5):**
+   - The `Wallet` entity has **zero mutable balance columns**.
+   - Available balance and held balance are strictly derived via `getAvailableBalance()` and `getHeldBalance()` by summing historical immutable `LedgerEntry` records (`BalanceType.AVAILABLE` and `BalanceType.HELD`).
+   - `Wallet` has a **Composition** relationship (`*--`) with `LedgerEntry` (the wallet owns its transaction history).
+   - `Payment` has a directed **Association** (`-->`) with `LedgerEntry`, referencing the hold, settlement, fee, and refund entries it generates without owning the ledger.
 
-2. **State Pattern (Payment Lifecycle, Brief Section 2.5):**
-   `Payment` delegates lifecycle state transitions to the `PaymentState` interface, realized by 8 concrete state classes (`InitiatedState`, `FundsHeldState`, `SentToBillerState`, `CompletedState`, `FailedState`, `UnknownState`, `RejectedState`, and `RefundedState`).
-   - The interface explicitly defines transition handlers corresponding to Section 2.5 events: `handleHold`, `handleReject`, `handleDispatch`, `handleConfirm`, `handleRefuse`, `handleTimeout`, and `handleReleaseHold`.
-   - Late confirmation and late refusal in `Unknown` state are supported via `handleConfirm` and `handleRefuse` in `UnknownState`.
-   - Releasing held funds to the wallet is restricted to `handleReleaseHold` from `FailedState` into `RefundedState`.
-   - `CompletedState`, `RejectedState`, and `RefundedState` enforce terminal state invariants where no further transitions are allowed.
+2. **Payment Lifecycle State Machine Alignment (Brief §2.5 & FR-11):**
+   - Strictly enforces the 8 discrete states: `INITIATED`, `FUNDS_HELD`, `SENT_TO_BILLER`, `COMPLETED`, `FAILED`, `UNKNOWN`, `REJECTED`, and `REFUNDED`.
+   - **Two-Phase Settlement Safety (FR-12):** Funds are reserved in `FundsHeld` *before* the biller adapter is called (`SentToBiller`).
+   - **Financial Safety Rule for Unknown Payments (Brief §2.5):** A payment in `Unknown` is **never refunded automatically**. Money remains held while retries execute (at 1, 5, 15 minutes). Funds are only released to `Refunded` after transitioning through `Failed` once biller non-receipt is verified.
+   - `Completed`, `Rejected`, and `Refunded` are **terminal states**.
 
-3. **Adapter Pattern (Heterogeneous Billers, Brief Section 2.4):**
-   `BillerAdapter` unifies disparate communication protocols behind a uniform domain interface:
-   - `ElectroCoAdapter`: REST / JSON (Synchronous, under 1s).
-   - `AquaCoAdapter`: SOAP-style XML over HTTP (Synchronous, 2 to 4s).
-   - `TopUpNetAdapter`: REST / JSON (Asynchronous with webhook callback).
-   - `NetCoAdapter`: Daily batch CSV file exchange.
+3. **Dynamic Fee Strategy & Commissions (Brief §2.6, FR-16, FR-17):**
+   - `FeeRule` models category pricing formulas: Fixed (2.50 EGP for Electricity & Water), Percentage (1.5%, min 1.00 EGP for Mobile Top-Up), Tiered (2.00 EGP $\le$ 200 EGP, 4.00 EGP $>$ 200 EGP for Internet), and promotional fee waivers (0.00 EGP).
+   - `Agent` defines a fixed 40% commission rate (`commissionRate = 0.40`). When an agent facilitates a customer payment, 40% of the earned service fee is credited directly to the agent's wallet upon payment completion.
 
-4. **Strategy Pattern (Service Fee Engine, Brief Section 2.6):**
-   `FeeStrategy` encapsulates category-specific fee formulas:
-   - `FixedFeeStrategy`: Fixed 2.50 EGP for Electricity & Water.
-   - `PercentageFeeStrategy`: 1.5% with minimum 1.00 EGP for Mobile Top-Up.
-   - `TieredFeeStrategy`: 2.00 EGP up to 200.00 EGP; 4.00 EGP above 200.00 EGP for Internet.
-   - `PromotionalFeeDecorator`: 0.00 EGP promotional waiver for a designated biller (implements Section 2.6 promotional rule; note that wrapping a base strategy constitutes a Decorator design pattern complementing the core Strategy pattern).
+4. **Velocity Screening & Anti-Fraud (Brief §2.6, FR-18, FR-19):**
+   - `User.blockedUntil` enforces the rule that $>5$ payments in 60 seconds automatically blocks the account for 10 minutes.
+   - `Customer.dailyPaymentLimit` models tiered KYC daily volume limits (5,000.00 EGP for basic KYC, 30,000.00 EGP for verified KYC).
 
-5. **Observer Pattern (Receipt Notifications, Brief Section 2.2 & FR-22):**
-   `NotificationService` listens to payment lifecycle completion and failure events via `PaymentEventObserver`, dispatching receipts across SMS and Push channels with a 3-retry resilience policy.
+5. **Dispute Refunds vs. Automatic Hold Release (FR-12 vs. FR-27):**
+   - Automatic hold release for failed payments is modeled as the `Failed` $\to$ `Refunded` state transition.
+   - Disputed completed payments are handled via `RefundRequest`, submitted by customers and reviewed/approved by support employees (FR-27).
 
-6. **Chain of Responsibility Pattern (Fraud & Limits Screening, Brief Section 3.1 & 3.4):**
-   `FraudCheckHandler` executes a sequential validation pipeline before funds are held:
-   - `AccountBlockCheckHandler`: Verifies account active status and temporary block expiration.
-   - `VelocityCheckHandler`: Enforces >5 payments in 60s triggers 10-minute block (Brief Section 2.6).
-   - `DailyLimitCheckHandler`: Enforces 5,000.00 EGP basic / 30,000.00 EGP verified daily limits.
-   - `SinglePaymentLimitCheckHandler`: Enforces global single payment bounds (5.00 EGP to 10,000.00 EGP).
+6. **Auditability (Brief §3.3, FR-25, NFR-5):**
+   - `AuditLog` captures 100% of money movements and administrative actions.
 
 ---
 
-## Mermaid Class Diagram
+## 2. Domain Class Diagram
 
 ```mermaid
 classDiagram
     direction TB
 
-    %% ====================================================================
-    %% CORE MODULE 1: accounts_wallet (Mandatory)
-    %% ====================================================================
+    %% =========================
+    %% Accounts and Wallet
+    %% =========================
 
     class User {
-        <<abstract>>
-        -Long id
-        -String phoneNumber
-        -String email
-        -String passwordHash
-        -String fullName
-        -UserRole role
-        -UserStatus status
-        -DateTime blockedUntil
-        -DateTime createdAt
+        +Long id
+        +String fullName
+        +String phoneNumber
+        +String email
+        +String passwordHash
+        +UserRole role
+        +UserStatus status
+        +DateTime blockedUntil
+        +DateTime createdAt
+        +DateTime updatedAt
         +isBlocked() Boolean
-        +applyVelocityBlock(Int durationMinutes) Void
     }
 
     class Customer {
-        -VerificationLevel verificationLevel
-        -String nationalId
-        -DateTime kycVerifiedAt
-        -Decimal dailyPaymentLimit
-        +isVerified() Boolean
-        +getDailyPaymentLimit() Decimal
-        +upgradeToVerified(String nationalId) Void
+        +VerificationLevel verificationLevel
+        +String nationalId
+        +DateTime kycVerifiedAt
+        +Decimal dailyPaymentLimit
+        +upgradeToVerified() void
     }
 
     class Agent {
-        -String agencyName
-        -String terminalId
-        -Decimal commissionRate
-        -String locationAddress
-        +getCommissionRate() Decimal
-        +calculateCommission(Decimal serviceFee) Decimal
+        +String agencyName
+        +String terminalId
+        +Decimal commissionRate
+        +String locationAddress
     }
 
     class Wallet {
-        -Long id
-        -Long userId
-        -String currency
-        -WalletStatus status
-        -DateTime createdAt
-        -DateTime updatedAt
+        +Long id
+        +String currency
+        +WalletStatus status
+        +DateTime createdAt
+        +DateTime updatedAt
         +getAvailableBalance() Decimal
         +getHeldBalance() Decimal
-        +hasSufficientBalance(Decimal amount) Boolean
-        +holdFunds(Decimal amount, String reference) LedgerEntry
-        +releaseHold(Decimal amount, String reference) LedgerEntry
-        +settlePayment(Decimal amount, Decimal fee, String reference) List~LedgerEntry~
+        +hasSufficientBalance(amount: Decimal) Boolean
+        +holdFunds(amount: Decimal, reference: String) LedgerEntry
+        +releaseHold(amount: Decimal, reference: String) LedgerEntry
     }
 
     class LedgerEntry {
-        -Long id
-        -Long walletId
-        -EntryType entryType
-        -BalanceType balanceType
-        -OperationType operationType
-        -Decimal amount
-        -String currency
-        -String referenceId
-        -Long paymentId
-        -String description
-        -DateTime createdAt
-        +isCredit() Boolean
-        +isDebit() Boolean
+        +Long id
+        +EntryType entryType
+        +BalanceType balanceType
+        +OperationType operationType
+        +Decimal amount
+        +String currency
+        +String referenceId
+        +String description
+        +DateTime createdAt
     }
 
-    %% ====================================================================
-    %% CORE MODULE 2: biller_catalog (Mandatory)
-    %% ====================================================================
+    %% =========================
+    %% Biller Catalog
+    %% =========================
 
     class Biller {
-        -Long id
-        -String billerCode
-        -String name
-        -BillerCategory category
-        -BillerProtocol protocol
-        -BillerStatus status
-        -DateTime createdAt
-        +isActive() Boolean
+        +Long id
+        +String billerCode
+        +String name
+        +BillerCategory category
+        +BillerProtocol protocol
+        +BillerStatus status
+        +DateTime createdAt
+        +DateTime updatedAt
     }
 
     class BillerService {
-        -Long id
-        -Long billerId
-        -String serviceCode
-        -String serviceName
-        -Decimal minAmount
-        -Decimal maxAmount
-        -String requiredFieldsSpec
-        -ServiceStatus status
-        +validateAmount(Decimal amount) Boolean
-        +validateIdentifier(String identifier) Boolean
+        +Long id
+        +String serviceCode
+        +String serviceName
+        +Decimal minAmount
+        +Decimal maxAmount
+        +String requiredFieldsSpec
+        +ServiceStatus status
+        +DateTime createdAt
+        +DateTime updatedAt
+        +validateAmount(amount: Decimal) Boolean
     }
 
-    %% ====================================================================
-    %% CORE MODULE 3: payment_processing (Mandatory - State Pattern)
-    %% ====================================================================
+    %% =========================
+    %% Payment Processing
+    %% =========================
 
     class Payment {
-        -Long id
-        -String paymentReference
-        -String idempotencyKey
-        -Long walletId
-        -Long billerId
-        -Long serviceId
-        -Long agentId
-        -String billerReference
-        -String customerAccountNumber
-        -Decimal billAmount
-        -Decimal serviceFee
-        -Decimal agentCommission
-        -Decimal totalAmount
-        -String currency
-        -PaymentState currentState
-        -Int retryCount
-        -DateTime createdAt
-        -DateTime updatedAt
-        +transitionTo(PaymentState newState, String event, String reason) Void
+        +Long id
+        +String paymentReference
+        +String idempotencyKey
+        +Decimal billAmount
+        +Decimal serviceFee
+        +Decimal agentCommission
+        +Decimal totalAmount
+        +String currency
+        +String customerAccountNumber
+        +String billerReference
+        +PaymentStatus currentState
+        +Int retryCount
+        +DateTime createdAt
+        +DateTime updatedAt
         +calculateTotal() Decimal
-        +incrementRetry() Void
-        +isTerminal() Boolean
-        +holdFunds() Void
-        +dispatchToBiller() Void
-        +confirmPayment(String billerRef) Void
-        +refusePayment(String reason) Void
-        +markUnknown() Void
-        +releaseHold() Void
-        +rejectPayment(String reason) Void
+        +canTransitionTo(nextState: PaymentStatus) Boolean
+        +holdFunds() void
+        +dispatchToBiller() void
+        +confirmPayment(billerRef: String) void
+        +releaseHold() void
     }
 
     class PaymentStateHistory {
-        -Long id
-        -Long paymentId
-        -String fromState
-        -String toState
-        -String transitionEvent
-        -String reason
-        -DateTime createdAt
+        +Long id
+        +PaymentStatus fromState
+        +PaymentStatus toState
+        +String transitionEvent
+        +String reason
+        +DateTime createdAt
     }
 
-    class PaymentState {
-        <<interface>>
-        +getStateName() String
-        +handleHold(Payment payment) Void
-        +handleReject(Payment payment, String reason) Void
-        +handleDispatch(Payment payment) Void
-        +handleConfirm(Payment payment, String billerRef) Void
-        +handleRefuse(Payment payment, String reason) Void
-        +handleTimeout(Payment payment) Void
-        +handleReleaseHold(Payment payment) Void
+    %% =========================
+    %% Fees and Commissions
+    %% =========================
+
+    class FeeRule {
+        +Long id
+        +BillerCategory category
+        +FeeType feeType
+        +Decimal fixedAmount
+        +Decimal percentageRate
+        +Decimal minFee
+        +Decimal tierThreshold
+        +Decimal tierBelowFee
+        +Decimal tierAboveFee
+        +Boolean isPromotional
+        +DateTime promoStartDate
+        +DateTime promoEndDate
+        +RuleStatus status
+        +DateTime createdAt
+        +calculateFee(amount: Decimal, now: DateTime) Decimal
     }
 
-    class InitiatedState {
-        +getStateName() String
-        +handleHold(Payment payment) Void
-        +handleReject(Payment payment, String reason) Void
-    }
-    class FundsHeldState {
-        +getStateName() String
-        +handleDispatch(Payment payment) Void
-    }
-    class SentToBillerState {
-        +getStateName() String
-        +handleConfirm(Payment payment, String billerRef) Void
-        +handleRefuse(Payment payment, String reason) Void
-        +handleTimeout(Payment payment) Void
-    }
-    class CompletedState {
-        +getStateName() String
-    }
-    class FailedState {
-        +getStateName() String
-        +handleReleaseHold(Payment payment) Void
-    }
-    class UnknownState {
-        +getStateName() String
-        +handleConfirm(Payment payment, String billerRef) Void
-        +handleRefuse(Payment payment, String reason) Void
-    }
-    class RejectedState {
-        +getStateName() String
-    }
-    class RefundedState {
-        +getStateName() String
+    class Commission {
+        +Long id
+        +Decimal amount
+        +Decimal commissionRate
+        +DateTime createdAt
     }
 
-    %% ====================================================================
-    %% CORE MODULE 4: biller_integration (Mandatory - Adapter Pattern)
-    %% ====================================================================
+    %% =========================
+    %% Refunds
+    %% =========================
 
-    class BillerAdapter {
-        <<interface>>
-        +inquireBill(String accountNumber) BillInquiryResult
-        +sendPayment(BillerPaymentRequest request) BillerPaymentResult
-        +queryPaymentStatus(String paymentReference) PaymentStatusResult
+    class RefundRequest {
+        +Long id
+        +String refundReference
+        +Decimal amount
+        +String reason
+        +RefundStatus status
+        +String decisionNotes
+        +DateTime createdAt
+        +DateTime reviewedAt
+        +approve(supportUserId: Long, notes: String) void
+        +reject(supportUserId: Long, notes: String) void
     }
 
-    class ElectroCoAdapter {
-        -HttpClient restClient
-        +inquireBill(String accountNumber) BillInquiryResult
-        +sendPayment(BillerPaymentRequest request) BillerPaymentResult
-        +queryPaymentStatus(String paymentReference) PaymentStatusResult
-    }
-
-    class AquaCoAdapter {
-        -SoapClient soapClient
-        +inquireBill(String accountNumber) BillInquiryResult
-        +sendPayment(BillerPaymentRequest request) BillerPaymentResult
-        +queryPaymentStatus(String paymentReference) PaymentStatusResult
-    }
-
-    class TopUpNetAdapter {
-        -HttpClient asyncClient
-        +inquireBill(String accountNumber) BillInquiryResult
-        +sendPayment(BillerPaymentRequest request) BillerPaymentResult
-        +queryPaymentStatus(String paymentReference) PaymentStatusResult
-        +handleCallback(CallbackPayload payload) CallbackResult
-    }
-
-    class NetCoAdapter {
-        -BatchCsvManager batchManager
-        +generateBatchFile(List~Payment~ payments) File
-        +processResultFile(File resultFile) BatchResult
-    }
-
-    %% ====================================================================
-    %% CORE MODULE 5: fees_commissions (Mandatory - Strategy Pattern)
-    %% ====================================================================
-
-    class FeeStrategy {
-        <<interface>>
-        +calculateFee(Decimal billAmount) Decimal
-    }
-
-    class FixedFeeStrategy {
-        -Decimal fixedFee
-        +calculateFee(Decimal billAmount) Decimal
-    }
-
-    class PercentageFeeStrategy {
-        -Decimal percentageRate
-        -Decimal minFee
-        +calculateFee(Decimal billAmount) Decimal
-    }
-
-    class TieredFeeStrategy {
-        -Decimal threshold
-        -Decimal belowFee
-        -Decimal aboveFee
-        +calculateFee(Decimal billAmount) Decimal
-    }
-
-    class PromotionalFeeDecorator {
-        -FeeStrategy wrappedStrategy
-        -DateTime promoStartDate
-        -DateTime promoEndDate
-        -Boolean isPromoActive
-        +calculateFee(Decimal billAmount) Decimal
-    }
-
-    class FeeCalculationService {
-        +getFee(BillerCategory category, Decimal amount, Boolean promoActive) Decimal
-        +calculateCommission(Decimal fee) Decimal
-    }
-
-    %% ====================================================================
-    %% CORE MODULE 6: notifications (Mandatory - Observer Pattern)
-    %% ====================================================================
+    %% =========================
+    %% Notifications
+    %% =========================
 
     class Notification {
-        -Long id
-        -Long userId
-        -Long paymentId
-        -NotificationChannel channel
-        -String recipient
-        -String messageBody
-        -NotificationStatus status
-        -Int retryCount
-        -Int maxRetries
-        -DateTime sentAt
-        -DateTime createdAt
+        +Long id
+        +NotificationChannel channel
+        +String recipient
+        +String messageBody
+        +NotificationStatus status
+        +Int retryCount
+        +Int maxRetries
+        +DateTime sentAt
+        +DateTime createdAt
         +canRetry() Boolean
-        +incrementRetry() Void
-        +markDelivered() Void
-        +markUndelivered() Void
     }
 
-    class PaymentEventObserver {
-        <<interface>>
-        +onPaymentCompleted(Payment payment) Void
-        +onPaymentFailed(Payment payment, String reason) Void
+    %% =========================
+    %% Fraud Checks & Audit
+    %% =========================
+
+    class FraudCheck {
+        +Long id
+        +String ruleName
+        +Boolean passed
+        +String reason
+        +DateTime checkedAt
     }
 
-    class NotificationService {
-        -SmsGatewayClient smsGateway
-        -PushGatewayClient pushGateway
-        +onPaymentCompleted(Payment payment) Void
-        +onPaymentFailed(Payment payment, String reason) Void
-        +retryFailedNotifications() Void
+    class AuditLog {
+        +Long id
+        +UserRole actorRole
+        +String action
+        +String entityName
+        +String entityId
+        +String changeDetails
+        +String ipAddress
+        +DateTime createdAt
     }
 
-    %% ====================================================================
-    %% SUPPORTING MODULE A: fraud_checks (Chain of Responsibility Pattern)
-    %% ====================================================================
-
-    class FraudCheckHandler {
-        <<interface>>
-        +setNext(FraudCheckHandler handler) FraudCheckHandler
-        +check(Payment payment, Customer customer) FraudCheckResult
-    }
-
-    class AccountBlockCheckHandler {
-        -FraudCheckHandler nextHandler
-        +setNext(FraudCheckHandler handler) FraudCheckHandler
-        +check(Payment payment, Customer customer) FraudCheckResult
-    }
-
-    class VelocityCheckHandler {
-        -FraudCheckHandler nextHandler
-        +setNext(FraudCheckHandler handler) FraudCheckHandler
-        +check(Payment payment, Customer customer) FraudCheckResult
-    }
-
-    class DailyLimitCheckHandler {
-        -FraudCheckHandler nextHandler
-        +setNext(FraudCheckHandler handler) FraudCheckHandler
-        +check(Payment payment, Customer customer) FraudCheckResult
-    }
-
-    class SinglePaymentLimitCheckHandler {
-        -FraudCheckHandler nextHandler
-        +setNext(FraudCheckHandler handler) FraudCheckHandler
-        +check(Payment payment, Customer customer) FraudCheckResult
-    }
-
-    %% ====================================================================
-    %% SUPPORTING MODULE B: reconciliation
-    %% ====================================================================
+    %% =========================
+    %% Reconciliation
+    %% =========================
 
     class SettlementRecord {
-        -Long id
-        -Long billerId
-        -String settlementFileName
-        -Date settlementDate
-        -String billerPaymentReference
-        -Long paylinkPaymentId
-        -Decimal amount
-        -ReconciliationStatus status
-        -DateTime processedAt
-    }
-
-    class ReconciliationService {
-        +parseSettlementFile(File file, Long billerId) List~SettlementRecord~
-        +reconcilePayments(List~SettlementRecord~ records) ReconciliationReport
-    }
-
-    %% ====================================================================
-    %% DOMAIN VALUE OBJECTS & DTOs
-    %% ====================================================================
-
-    class FraudCheckResult {
-        -Boolean passed
-        -String reason
-        -String ruleTriggered
-        +isPassed() Boolean
-        +getReason() String
-    }
-
-    class BillInquiryResult {
-        -Boolean successful
-        -Decimal billAmount
-        -String billerReference
-        -String customerName
-        -String errorMessage
-        +isSuccessful() Boolean
-    }
-
-    class BillerPaymentRequest {
-        -String paymentReference
-        -String customerAccountNumber
-        -Decimal billAmount
-        -String serviceCode
-    }
-
-    class BillerPaymentResult {
-        -Boolean isConfirmed
-        -Boolean isRefused
-        -Boolean isPending
-        -String billerReference
-        -String errorCode
-        -String errorMessage
-    }
-
-    class PaymentStatusResult {
-        -String paymentReference
-        -String billerReference
-        -Boolean isConfirmed
-        -Boolean isRefused
-        -String statusMessage
-    }
-
-    class CallbackPayload {
-        -String paymentReference
-        -String status
-        -String billerReference
-        -String signature
-    }
-
-    class CallbackResult {
-        -Boolean acknowledged
-        -Boolean isDuplicate
-        -String message
+        +Long id
+        +String settlementFileName
+        +Date settlementDate
+        +String billerPaymentReference
+        +Decimal amount
+        +ReconciliationStatus reconciliationStatus
+        +String discrepancyDetails
+        +DateTime processedAt
     }
 
     class ReconciliationReport {
-        -Long billerId
-        -Int totalRecords
-        -Int matchedCount
-        -Int discrepancyCount
-        -DateTime generatedAt
+        +Long id
+        +Date reportDate
+        +Int totalRecords
+        +Int matchedCount
+        +Int discrepancyCount
+        +DateTime generatedAt
     }
 
-    %% ====================================================================
-    %% ENUMERATIONS & VALUE TYPES
-    %% ====================================================================
+    %% =========================
+    %% Enumerations
+    %% =========================
 
     class UserRole {
         <<enumeration>>
@@ -492,6 +291,7 @@ classDiagram
         AGENT
         ADMIN
         SUPPORT
+        SYSTEM
     }
 
     class UserStatus {
@@ -537,18 +337,6 @@ classDiagram
         REFUND
     }
 
-    class BillerStatus {
-        <<enumeration>>
-        ACTIVE
-        DISABLED
-    }
-
-    class ServiceStatus {
-        <<enumeration>>
-        ACTIVE
-        DISABLED
-    }
-
     class BillerCategory {
         <<enumeration>>
         ELECTRICITY
@@ -563,6 +351,50 @@ classDiagram
         SOAP_XML
         REST_ASYNC
         BATCH_CSV
+    }
+
+    class BillerStatus {
+        <<enumeration>>
+        ACTIVE
+        DISABLED
+    }
+
+    class ServiceStatus {
+        <<enumeration>>
+        ACTIVE
+        DISABLED
+    }
+
+    class RuleStatus {
+        <<enumeration>>
+        ACTIVE
+        INACTIVE
+    }
+
+    class FeeType {
+        <<enumeration>>
+        FIXED
+        PERCENTAGE
+        TIERED
+    }
+
+    class PaymentStatus {
+        <<enumeration>>
+        INITIATED
+        FUNDS_HELD
+        SENT_TO_BILLER
+        COMPLETED
+        FAILED
+        UNKNOWN
+        REJECTED
+        REFUNDED
+    }
+
+    class RefundStatus {
+        <<enumeration>>
+        PENDING
+        APPROVED
+        REJECTED
     }
 
     class NotificationChannel {
@@ -588,87 +420,73 @@ classDiagram
         MISSING_IN_BILLER
     }
 
-    %% ====================================================================
-    %% RELATIONSHIPS & MULTIPLICITIES
-    %% ====================================================================
+    %% =========================
+    %% Relationships
+    %% =========================
 
-    %% accounts_wallet
     User <|-- Customer
     User <|-- Agent
-    User "1" *-- "1" Wallet : owns
-    Wallet "1" *-- "0..*" LedgerEntry : maintains history
+
+    Customer "1" -- "1" Wallet : owns
+    Agent "1" -- "1" Wallet : owns
+    Wallet "1" *-- "0..*" LedgerEntry : contains
+
+    Customer "0..1" -- "0..*" Payment : initiates
     Wallet "1" -- "0..*" Payment : funds
+    Agent "0..1" -- "0..*" Payment : facilitates
 
-    %% biller_catalog
     Biller "1" *-- "1..*" BillerService : offers
+    Biller "0..1" -- "0..*" FeeRule : configures
+    BillerService "0..1" -- "0..*" FeeRule : refines
 
-    %% payment_processing & State Pattern
-    Payment "1" --> "0..*" LedgerEntry : references generated
-    Payment "1" --> "1" Biller : targets
-    Payment "1" --> "1" BillerService : specifies
-    Payment "0..*" --> "0..1" Agent : facilitated by
-    Payment "1" *-- "1" PaymentState : current state
-    Payment "1" *-- "0..*" PaymentStateHistory : logs transitions
-    Payment "1" -- "0..*" Notification : triggers
+    Biller "1" -- "0..*" Payment : receives
+    BillerService "1" -- "0..*" Payment : used for
 
-    PaymentState <|.. InitiatedState
-    PaymentState <|.. FundsHeldState
-    PaymentState <|.. SentToBillerState
-    PaymentState <|.. CompletedState
-    PaymentState <|.. FailedState
-    PaymentState <|.. UnknownState
-    PaymentState <|.. RejectedState
-    PaymentState <|.. RefundedState
+    Payment "1" *-- "0..*" PaymentStateHistory : tracks transitions
+    Payment "1" -- "0..*" LedgerEntry : generates
 
-    %% biller_integration & Adapter Pattern
-    BillerAdapter <|.. ElectroCoAdapter
-    BillerAdapter <|.. AquaCoAdapter
-    BillerAdapter <|.. TopUpNetAdapter
-    BillerAdapter <|.. NetCoAdapter
-    Payment ..> BillerAdapter : dispatches via
+    Payment "1" -- "0..1" FeeRule : priced by
+    Payment "1" -- "0..1" Commission : generates
+    Agent "1" -- "0..*" Commission : earns
 
-    %% fees_commissions & Strategy Pattern
-    FeeStrategy <|.. FixedFeeStrategy
-    FeeStrategy <|.. PercentageFeeStrategy
-    FeeStrategy <|.. TieredFeeStrategy
-    FeeStrategy <|.. PromotionalFeeDecorator
-    Payment ..> FeeCalculationService : queries
-    FeeCalculationService o-- FeeStrategy : applies
+    Payment "1" -- "0..1" RefundRequest : disputed by
+    Customer "1" -- "0..*" RefundRequest : submits
+    User "0..1" -- "0..*" RefundRequest : reviews
 
-    %% notifications & Observer Pattern
-    PaymentEventObserver <|.. NotificationService
-    NotificationService ..> Notification : creates and dispatches
+    Payment "0..1" -- "0..*" Notification : triggers
+    User "1" -- "0..*" Notification : receives
 
-    %% fraud_checks & Chain of Responsibility Pattern
-    FraudCheckHandler <|.. AccountBlockCheckHandler
-    FraudCheckHandler <|.. VelocityCheckHandler
-    FraudCheckHandler <|.. DailyLimitCheckHandler
-    FraudCheckHandler <|.. SinglePaymentLimitCheckHandler
-    FraudCheckHandler o-- FraudCheckHandler : nextHandler
-    Payment ..> FraudCheckHandler : screened by
+    Payment "1" *-- "0..*" FraudCheck : screened by
+    User "0..1" -- "0..*" AuditLog : performs
 
-    %% reconciliation
-    Biller "1" *-- "0..*" SettlementRecord : provides
+    Biller "1" -- "0..*" SettlementRecord : provides
     Payment "0..1" -- "0..1" SettlementRecord : reconciled with
-    ReconciliationService ..> SettlementRecord : processes
+    ReconciliationReport "1" -- "0..*" SettlementRecord : summarizes
 ```
 
 ---
 
-## Domain Mapping Matrix
+## 3. Domain Entities & Responsibilities Breakdown
 
-| Domain Class | Module | Architectural Role | Pattern / Principle | Brief Reference |
-|---|---|---|---|---|
-| `Wallet` | `accounts_wallet` | Financial Aggregator | Ledger-derived balance calculation (Composition with `LedgerEntry`) | Section 2.3, FR-3, FR-5 |
-| `LedgerEntry` | `accounts_wallet` | Transaction Record | Append-only financial movement entry | Section 2.3, FR-5, NFR-1 |
-| `Customer` | `accounts_wallet` | End-User Profile | Tiered Limits (5,000.00 / 30,000.00 EGP) | Section 2.6, FR-1, FR-2 |
-| `Agent` | `accounts_wallet` | POS Retail Partner | 40% Service Fee Commission Model | Section 2.2, FR-17 |
-| `Biller` | `biller_catalog` | Utility Enterprise | Catalog Registry & Protocol Spec | Section 2.3, 2.4, FR-6 |
-| `BillerService` | `biller_catalog` | Service Type | Required Fields & Amount Bounds | Section 2.4, 2.6, FR-7 |
-| `Payment` | `payment_processing` | Aggregate Root | Orchestrator & Idempotency Boundary (Association to `LedgerEntry`) | Section 2.2, FR-9, FR-10 |
-| `PaymentState` | `payment_processing` | State Machine | **State Pattern** (9 deterministic transitions) | Section 2.5, FR-11 |
-| `BillerAdapter` | `biller_integration` | Protocol Gateway | **Adapter Pattern** (REST, SOAP, Async, Batch) | Section 2.4, FR-15, NFR-4 |
-| `FeeStrategy` | `fees_commissions` | Pricing Rule | **Strategy Pattern** (Fixed, %, Tiered, Promo) | Section 2.6, FR-16 |
-| `PaymentEventObserver` | `notifications` | Event Dispatcher | **Observer Pattern** (SMS/Push receipts) | Section 2.2, FR-22 |
-| `FraudCheckHandler` | `fraud_checks` | Pre-Check Chain | **Chain of Responsibility Pattern** | Section 2.2 Step 4, Section 2.6 |
-| `SettlementRecord` | `reconciliation` | Batch Record | Daily reconciliation audit | Section 2.2 Step 9, FR-26 |
+| Class | Module | Architectural Role | Key Responsibilities & Invariants |
+|---|---|---|---|
+| `User` | Accounts & Wallet | Identity Root  | Authentication base; tracks account status and handles temporary velocity blocking (Brief §2.6). |
+| `Customer` | Accounts & Wallet | End-User Profile | Tiered daily payment limits (5,000 basic / 30,000 verified) and KYC status (FR-1, FR-2). |
+| `Agent` | Accounts & Wallet | POS Retail Partner | Retail terminal identity; earns 40% commission on service fee for customer payments (FR-17). |
+| `Wallet` | Accounts & Wallet | Financial Aggregator | Denominated in EGP. Balances are derived from `LedgerEntry` (no mutable columns). Never goes below 0 (FR-3, FR-5, NFR-1). |
+| `LedgerEntry` | Accounts & Wallet | Financial Record | Immutable, append-only double-entry transaction entry (`AVAILABLE` vs `HELD`). |
+| `Biller` | Biller Catalog | Utility Enterprise | Catalog provider (ElectroCo, AquaCo, TopUpNet, NetCo) and communication protocol (FR-6, FR-15). |
+| `BillerService` | Biller Catalog | Service Offering | Service limits (min 5 EGP, max 10,000 EGP) and required customer input validation schema (FR-7). |
+| `Payment` | Payment Processing | Aggregate Root | Coordinates the 8 lifecycle states, enforces idempotency, calculates fees, and handles retries (FR-8 to FR-13). |
+| `PaymentStateHistory` | Payment Processing | Transition Audit | Chronological log of state transitions, trigger events, and failure reasons (Brief §2.5, FR-20). |
+| `FeeRule` | Fees & Commissions | Pricing Rule | Dynamic fee formula configuration (fixed 2.50 EGP, 1.5% percentage, tiered, promotional waiver) (FR-16, FR-24). |
+| `Commission` | Fees & Commissions | Revenue Split | Records 40% service fee commission credited to agent wallet upon payment completion (FR-17). |
+| `RefundRequest` | Refund Disputes | Dispute Management | Customer dispute for completed payment; requires support employee approval (FR-27). |
+| `Notification` | Notifications | Receipt Dispatch | Multi-channel receipts (SMS, Push, Email) with 3-retry resilience policy (FR-22, FR-23). |
+| `FraudCheck` | Fraud Screening | Risk Evaluation | Records results of pre-hold screening (velocity, daily limit, account block) (Brief §2.2 Step 4). |
+| `SettlementRecord` | Reconciliation | Line Item | Individual settlement transaction from biller reconciled against PayLink payments (Brief §2.2 Step 9, FR-26). |
+| `ReconciliationReport` | Reconciliation | Audit Summary | Daily discrepancy and match summary report (Hard Case 7). |
+| `AuditLog` | Governance | Compliance Trail | Regulatory audit log for 100% of money movements and administrative operations (FR-25, NFR-5). |
+
+---
+
