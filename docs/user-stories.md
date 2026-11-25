@@ -566,253 +566,278 @@
   - **Then** the system rejects the callback and leaves the payment state unchanged.
 
 ---
-P3 – User Stories (US-17 to US-23)
-US-17 – Support Multiple Billers
-FR Reference: FR-15
-Priority: Must
-Module: Biller Integration
 
-User Story
+## 3. P3 User Stories & Acceptance Criteria (US-17 to US-23)
 
-As a PayLink customer, I want the system to support different billers using their own communication protocols and data formats, so that I can pay electricity, water, and mobile bills through one platform.
+*Note: Person 3 (P3) is exclusively responsible for authoring user stories US-17 through US-23 covering Biller Integration, Fees and Commissions, Fraud Checks, Payment Processing, and Accounts and Wallet (FR-15 through FR-21). Acceptance criteria are strictly structured using the Given / When / Then format.*
 
-Acceptance Criteria
+---
 
-ElectroCo – REST/JSON
+### US-17: Support Multiple Billers
+- **Requirement Ref:** FR-15
+- **Priority:** Must
+- **Lifecycle Module:** Biller Integration
 
-Given that the customer selects an electricity service and provides a valid meter number,
-When PayLink sends an inquiry through the ElectroCo adapter,
-Then the adapter sends a REST request using JSON and receives the bill inquiry response.
-Given that ElectroCo confirms a payment,
-When PayLink receives the confirmation,
-Then the payment can proceed to Completed.
-AquaCo – SOAP-style XML
+**User Story:**
+> **As a** PayLink customer,  
+> **I want to** the system to support different billers using their own communication protocols and data formats,  
+> **So that** I can pay electricity, water, and mobile bills through one platform.
 
-Given that the customer selects a water service and provides the required bill details,
-When PayLink sends a request through the AquaCo adapter,
-Then the adapter communicates using SOAP-style XML over HTTP and handles AquaCo-specific field names and error codes.
-Given that AquaCo rejects a payment because its amount exceeds the bill amount,
-When PayLink receives the rejection,
-Then the payment is handled as a biller refusal and moves to Failed.
-TopUpNet – Asynchronous REST/JSON
+**Acceptance Criteria:**
 
-Given that the customer requests a mobile top-up,
-When PayLink sends the payment request to TopUpNet,
-Then TopUpNet may initially respond with accepted, without treating that response as final success.
-Given that TopUpNet later sends a callback to PayLink,
-When the callback contains success or failed,
-Then PayLink processes the corresponding final payment result.
-Optional NetCo integration
+- **AC-17.1 (ElectroCo – REST/JSON):**
+  - **Given** that the customer selects an electricity service and provides a valid meter number
+  - **When** PayLink sends an inquiry through the ElectroCo adapter
+  - **Then** the adapter sends a REST request using JSON and receives the bill inquiry response.
+  - **Given** that ElectroCo confirms a payment
+  - **When** PayLink receives the confirmation
+  - **Then** the payment can proceed to `Completed`.
 
-Given that NetCo batch integration is enabled,
-When PayLink processes internet payments for NetCo,
-Then it supports the daily CSV upload and the result file received the next morning.
-NetCo batch integration is optional and is not part of the minimum three-biller requirement.
-US-18 – Calculate Service Fees
-FR Reference: FR-16
-Priority: Must
-Module: Fees and Commissions
+- **AC-17.2 (AquaCo – SOAP-style XML):**
+  - **Given** that the customer selects a water service and provides the required bill details
+  - **When** PayLink sends a request through the AquaCo adapter
+  - **Then** the adapter communicates using SOAP-style XML over HTTP and handles AquaCo-specific field names and error codes.
+  - **Given** that AquaCo rejects a payment because its amount exceeds the bill amount
+  - **When** PayLink receives the rejection
+  - **Then** the payment is handled as a biller refusal and moves to `Failed`.
 
-User Story
+- **AC-17.3 (TopUpNet – Asynchronous REST/JSON):**
+  - **Given** that the customer requests a mobile top-up
+  - **When** PayLink sends the payment request to TopUpNet
+  - **Then** TopUpNet may initially respond with `accepted`, without treating that response as final success.
+  - **Given** that TopUpNet later sends a callback to PayLink
+  - **When** the callback contains `success` or `failed`
+  - **Then** PayLink processes the corresponding final payment result.
 
-As a PayLink customer, I want the service fee to be calculated according to the selected biller and service rules, so that I can see the correct total amount before confirming payment.
+- **AC-17.4 (Optional NetCo Integration):**
+  - **Given** that NetCo batch integration is enabled
+  - **When** PayLink processes internet payments for NetCo
+  - **Then** it supports the daily CSV upload and the result file received the next morning.
+  - NetCo batch integration is optional and is not part of the minimum three-biller requirement.
 
-Acceptance Criteria
+---
 
-Electricity and water fees
+### US-18: Calculate Service Fees
+- **Requirement Ref:** FR-16
+- **Priority:** Must
+- **Lifecycle Module:** Fees and Commissions
 
-Given that the customer is paying an electricity or water bill,
-When PayLink calculates the service fee,
-Then it applies a fixed fee of 2.50 EGP.
-Mobile top-up fee
+**User Story:**
+> **As a** PayLink customer,  
+> **I want to** the service fee to be calculated according to the selected biller and service rules,  
+> **So that** I can see the correct total amount before confirming payment.
 
-Given that the customer is paying for a mobile top-up,
-When PayLink calculates the service fee,
-Then it applies 1.5% of the payment amount, with a minimum fee of 1 EGP.
-Internet fee
+**Acceptance Criteria:**
 
-Given that the customer is paying an internet bill,
-When the bill amount is up to and including 200 EGP,
-Then the service fee is 2 EGP.
-Given that the bill amount is above 200 EGP,
-When PayLink calculates the service fee,
-Then the service fee is 4 EGP.
-Promotion
+- **AC-18.1 (Electricity and Water Fees):**
+  - **Given** that the customer is paying an electricity or water bill
+  - **When** PayLink calculates the service fee
+  - **Then** it applies a fixed fee of **2.50 EGP**.
 
-Given that an active promotion applies to the selected biller and the current date is within its configured start and end dates,
-When PayLink calculates the service fee,
-Then the service fee is 0 EGP for that biller during the promotion period.
-Total before payment
+- **AC-18.2 (Mobile Top-up Fee):**
+  - **Given** that the customer is paying for a mobile top-up
+  - **When** PayLink calculates the service fee
+  - **Then** it applies **1.5% of the payment amount**, with a minimum fee of **1 EGP**.
 
-Given that the bill amount and service fee have been calculated,
-When PayLink displays the payment summary,
-Then it shows the bill amount, service fee, and total amount before the customer confirms payment.
-US-19 – Agent Pays on Behalf of a Customer
-FR Reference: FR-17
-Priority: Should
-Module: Fees and Commissions
+- **AC-18.3 (Internet Fee):**
+  - **Given** that the customer is paying an internet bill
+  - **When** the bill amount is up to and including **200 EGP**
+  - **Then** the service fee is **2 EGP**.
+  - **Given** that the bill amount is above **200 EGP**
+  - **When** PayLink calculates the service fee
+  - **Then** the service fee is **4 EGP**.
 
-User Story
+- **AC-18.4 (Promotion):**
+  - **Given** that an active promotion applies to the selected biller and the current date is within its configured start and end dates
+  - **When** PayLink calculates the service fee
+  - **Then** the service fee is **0 EGP** for that biller during the promotion period.
 
-As a PayLink agent, I want to pay a customer's bill through my agent terminal, so that I can provide bill-payment services and receive the applicable commission.
+- **AC-18.5 (Total Before Payment):**
+  - **Given** that the bill amount and service fee have been calculated
+  - **When** PayLink displays the payment summary
+  - **Then** it shows the bill amount, service fee, and total amount before the customer confirms payment.
 
-Acceptance Criteria
+---
 
-Initiate payment for a customer
+### US-19: Agent Pays on Behalf of a Customer
+- **Requirement Ref:** FR-17
+- **Priority:** Should
+- **Lifecycle Module:** Fees and Commissions
 
-Given that an agent is authenticated and the customer provides the required bill details,
-When the agent initiates a payment on behalf of that customer,
-Then PayLink creates the payment associated with the customer and records the agent who facilitated it.
-Commission calculation
+**User Story:**
+> **As a** PayLink agent,  
+> **I want to** pay a customer's bill through my agent terminal,  
+> **So that** I can provide bill-payment services and receive the applicable commission.
 
-Given that the payment was facilitated by an agent,
-When the payment reaches Completed,
-Then PayLink calculates the agent commission as 40% of the service fee.
-Commission credit
+**Acceptance Criteria:**
 
-Given that the agent-facilitated payment has completed successfully,
-When PayLink records the financial settlement,
-Then it credits the calculated commission to the agent's wallet.
-Payment does not complete
+- **AC-19.1 (Initiate Payment for a Customer):**
+  - **Given** that an agent is authenticated and the customer provides the required bill details
+  - **When** the agent initiates a payment on behalf of that customer
+  - **Then** PayLink creates the payment associated with the customer and records the agent who facilitated it.
 
-Given that the agent-facilitated payment is rejected or fails,
-When the payment does not reach Completed,
-Then no commission is credited to the agent's wallet.
-US-20 – Reject Payments Above Allowed Limits
-FR Reference: FR-18
-Priority: Must
-Module: Fraud Checks
+- **AC-19.2 (Commission Calculation):**
+  - **Given** that the payment was facilitated by an agent
+  - **When** the payment reaches `Completed`
+  - **Then** PayLink calculates the agent commission as **40% of the service fee**.
 
-User Story
+- **AC-19.3 (Commission Credit):**
+  - **Given** that the agent-facilitated payment has completed successfully
+  - **When** PayLink records the financial settlement
+  - **Then** it credits the calculated commission to the agent's wallet.
 
-As a PayLink customer, I want the system to validate payment amounts against my single-payment and daily limits, so that payments exceeding the allowed limits are rejected with a clear reason.
+- **AC-19.4 (Payment Does Not Complete):**
+  - **Given** that the agent-facilitated payment is rejected or fails
+  - **When** the payment does not reach `Completed`
+  - **Then** no commission is credited to the agent's wallet.
 
-Acceptance Criteria
+---
 
-Single-payment maximum
+### US-20: Reject Payments Above Allowed Limits
+- **Requirement Ref:** FR-18
+- **Priority:** Must
+- **Lifecycle Module:** Fraud Checks
 
-Given that the customer initiates a payment above 10,000 EGP,
-When PayLink validates the payment amount,
-Then it rejects the payment and returns a clear reason indicating that the single-payment limit was exceeded.
-Basic account daily limit
+**User Story:**
+> **As a** PayLink customer,  
+> **I want to** the system to validate payment amounts against my single-payment and daily limits,  
+> **So that** payments exceeding the allowed limits are rejected with a clear reason.
 
-Given that the customer has a basic verification level and the payment would exceed the daily limit of 5,000 EGP,
-When PayLink validates the payment,
-Then it rejects the payment and explains that the daily limit was exceeded.
-Verified account daily limit
+**Acceptance Criteria:**
 
-Given that the customer has a verified account and the payment would exceed the daily limit of 30,000 EGP,
-When PayLink validates the payment,
-Then it rejects the payment and explains that the daily limit was exceeded.
-Payment within limits
+- **AC-20.1 (Single-Payment Maximum):**
+  - **Given** that the customer initiates a payment above **10,000 EGP**
+  - **When** PayLink validates the payment amount
+  - **Then** it rejects the payment and returns a clear reason indicating that the single-payment limit was exceeded.
 
-Given that the payment amount is within the applicable single-payment and daily limits,
-When PayLink performs the limit validation,
-Then the payment passes this validation and may proceed to the remaining checks.
-Rejected payment safety
+- **AC-20.2 (Basic Account Daily Limit):**
+  - **Given** that the customer has a basic verification level and the payment would exceed the daily limit of **5,000 EGP**
+  - **When** PayLink validates the payment
+  - **Then** it rejects the payment and explains that the daily limit was exceeded.
 
-Given that a payment is rejected during the initial validation,
-When PayLink records the rejection,
-Then the payment moves to Rejected and no funds are held for that payment.
-US-21 – Detect Excessive Payment Velocity
-FR Reference: FR-19
-Priority: Should
-Module: Fraud Checks
+- **AC-20.3 (Verified Account Daily Limit):**
+  - **Given** that the customer has a verified account and the payment would exceed the daily limit of **30,000 EGP**
+  - **When** PayLink validates the payment
+  - **Then** it rejects the payment and explains that the daily limit was exceeded.
 
-User Story
+- **AC-20.4 (Payment Within Limits):**
+  - **Given** that the payment amount is within the applicable single-payment and daily limits
+  - **When** PayLink performs the limit validation
+  - **Then** the payment passes this validation and may proceed to the remaining checks.
 
-As a PayLink system operator, I want the system to detect when an account initiates more than five payments within 60 seconds, so that the account can be blocked temporarily to reduce suspicious activity.
+- **AC-20.5 (Rejected Payment Safety):**
+  - **Given** that a payment is rejected during the initial validation
+  - **When** PayLink records the rejection
+  - **Then** the payment moves to `Rejected` and no funds are held for that payment.
 
-Acceptance Criteria
+---
 
-Velocity threshold
+### US-21: Detect Excessive Payment Velocity
+- **Requirement Ref:** FR-19
+- **Priority:** Should
+- **Lifecycle Module:** Fraud Checks
 
-Given that an account initiates more than 5 payments within 60 seconds,
-When PayLink evaluates the account's payment activity,
-Then it blocks the account for 10 minutes.
-Activity within the threshold
+**User Story:**
+> **As a** PayLink system operator,  
+> **I want to** the system to detect when an account initiates more than five payments within 60 seconds,  
+> **So that** the account can be blocked temporarily to reduce suspicious activity.
 
-Given that an account initiates no more than 5 payments within 60 seconds,
-When PayLink evaluates the account's payment activity,
-Then this velocity rule does not block the account.
-Blocked account
+**Acceptance Criteria:**
 
-Given that an account is blocked by the velocity rule,
-When the account attempts another payment during the 10-minute block period,
-Then PayLink rejects the attempt and informs the user that the account is temporarily blocked.
-Block expiration
+- **AC-21.1 (Velocity Threshold):**
+  - **Given** that an account initiates more than **5 payments within 60 seconds**
+  - **When** PayLink evaluates the account's payment activity
+  - **Then** it blocks the account for **10 minutes**.
 
-Given that the 10-minute blocking period has elapsed,
-When the account attempts a payment,
-Then PayLink allows the account to proceed to the normal payment validations, provided no other blocking condition exists.
-US-22 – Search Payment by Reference
-FR Reference: FR-20
-Priority: Must
-Module: Payment Processing
+- **AC-21.2 (Activity Within the Threshold):**
+  - **Given** that an account initiates no more than 5 payments within 60 seconds
+  - **When** PayLink evaluates the account's payment activity
+  - **Then** this velocity rule does not block the account.
 
-User Story
+- **AC-21.3 (Blocked Account):**
+  - **Given** that an account is blocked by the velocity rule
+  - **When** the account attempts another payment during the 10-minute block period
+  - **Then** PayLink rejects the attempt and informs the user that the account is temporarily blocked.
 
-As a PayLink support employee, I want to search for a payment using its unique reference, so that I can inspect its full history and help resolve customer inquiries.
+- **AC-21.4 (Block Expiration):**
+  - **Given** that the 10-minute blocking period has elapsed
+  - **When** the account attempts a payment
+  - **Then** PayLink allows the account to proceed to the normal payment validations, provided no other blocking condition exists.
 
-Acceptance Criteria
+---
 
-Successful search
+### US-22: Search Payment by Reference
+- **Requirement Ref:** FR-20
+- **Priority:** Must
+- **Lifecycle Module:** Payment Processing
 
-Given that a support employee is authenticated and provides an existing payment reference,
-When the employee searches for the payment,
-Then PayLink returns the matching payment details.
-Full payment history
+**User Story:**
+> **As a** PayLink support employee,  
+> **I want to** search for a payment using its unique reference,  
+> **So that** I can inspect its full history and help resolve customer inquiries.
 
-Given that the payment exists,
-When the support employee opens its details,
-Then PayLink displays its current state and recorded state-transition history.
-Unknown reference
+**Acceptance Criteria:**
 
-Given that the support employee enters a reference that does not match any payment,
-When PayLink performs the search,
-Then it displays a clear message that no payment was found.
-Access restriction
+- **AC-22.1 (Successful Search):**
+  - **Given** that a support employee is authenticated and provides an existing payment reference
+  - **When** the employee searches for the payment
+  - **Then** PayLink returns the matching payment details.
 
-Given that a user is not authorized as a support employee,
-When they attempt to access the support payment-search function,
-Then PayLink denies access.
-US-23 – Block and Unblock an Account
-FR Reference: FR-21
-Priority: Should
-Module: Accounts and Wallet
+- **AC-22.2 (Full Payment History):**
+  - **Given** that the payment exists
+  - **When** the support employee opens its details
+  - **Then** PayLink displays its current state and recorded state-transition history.
 
-User Story
+- **AC-22.3 (Unknown Reference):**
+  - **Given** that the support employee enters a reference that does not match any payment
+  - **When** PayLink performs the search
+  - **Then** it displays a clear message that no payment was found.
 
-As a PayLink support employee, I want to block or unblock a customer account, so that I can help protect accounts and restore access when appropriate.
+- **AC-22.4 (Access Restriction):**
+  - **Given** that a user is not authorized as a support employee
+  - **When** they attempt to access the support payment-search function
+  - **Then** PayLink denies access.
 
-Acceptance Criteria
+---
 
-Block an account
+### US-23: Block and Unblock an Account
+- **Requirement Ref:** FR-21
+- **Priority:** Should
+- **Lifecycle Module:** Accounts and Wallet
 
-Given that a support employee is authenticated and selects an existing account,
-When the employee requests to block the account,
-Then PayLink changes the account status to BLOCKED.
-Blocked account restriction
+**User Story:**
+> **As a** PayLink support employee,  
+> **I want to** block or unblock a customer account,  
+> **So that** I can help protect accounts and restore access when appropriate.
 
-Given that an account is blocked,
-When its owner attempts to initiate a payment,
-Then PayLink prevents the payment from proceeding and provides a clear reason.
-Unblock an account
+**Acceptance Criteria:**
 
-Given that a support employee is authenticated and selects a blocked account,
-When the employee requests to unblock it,
-Then PayLink changes the account status to ACTIVE.
-Unauthorized action
+- **AC-23.1 (Block an Account):**
+  - **Given** that a support employee is authenticated and selects an existing account
+  - **When** the employee requests to block the account
+  - **Then** PayLink changes the account status to `BLOCKED`.
 
-Given that a user is not authorized as a support employee,
-When they attempt to block or unblock an account,
-Then PayLink denies the action.
-Account not found
+- **AC-23.2 (Blocked Account Restriction):**
+  - **Given** that an account is blocked
+  - **When** its owner attempts to initiate a payment
+  - **Then** PayLink prevents the payment from proceeding and provides a clear reason.
 
-Given that the selected account does not exist,
-When the support employee requests a status change,
-Then PayLink reports that the account could not be found and makes no change.
+- **AC-23.3 (Unblock an Account):**
+  - **Given** that a support employee is authenticated and selects a blocked account
+  - **When** the employee requests to unblock it
+  - **Then** PayLink changes the account status to `ACTIVE`.
 
+- **AC-23.4 (Unauthorized Action):**
+  - **Given** that a user is not authorized as a support employee
+  - **When** they attempt to block or unblock an account
+  - **Then** PayLink denies the action.
+
+- **AC-23.5 (Account Not Found):**
+  - **Given** that the selected account does not exist
+  - **When** the support employee requests a status change
+  - **Then** PayLink reports that the account could not be found and makes no change.
+
+---
 ## 4. P4 User Stories & Acceptance Criteria (US-24 to US-30)
 *Note: Person 4 is exclusively responsible for authoring user stories US-24 through US-30 covering Notifications, Configuration, Audit, Reconciliation, Refund Requests and Reporting (FR-22 through FR-28). Acceptance criteria are strictly structured using the Given / When / Then format.*
 
