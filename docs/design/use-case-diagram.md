@@ -1,4 +1,26 @@
 
+# PayLink - Use Case Diagram
+
+## 1. Purpose
+This diagram illustrates the interactions between PayLink
+and its main external actors. It identifies the main
+functionalities available to customers, agents,
+administrators, support employees, and external billers.
+
+## 2. Actors
+- Customer: Uses PayLink to manage wallet activities and pay bills.
+- Agent: Facilitates bill payments on behalf of customers.
+- Admin: Manages billers and services.
+- Support: Searches payments and manages account status.
+- Biller: External service provider that processes bill inquiries and payments.
+
+## 3. Diagram
+
+(Paste the existing Mermaid diagram below this heading.)
+
+
+
+
 # PayLink Use Case Diagram
 
 ```mermaid
