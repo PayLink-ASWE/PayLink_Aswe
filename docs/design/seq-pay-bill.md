@@ -1,9 +1,7 @@
 
 # PayLink - Pay a Bill Sequence Diagram
 
-This diagram describes the complete bill payment process,
-including bill inquiry, fee calculation, fraud validation,
-wallet balance validation, fund holding and biller response.
+This diagram describes the complete bill payment process, including bill inquiry, fee calculation, fraud validation, wallet balance validation, fund holding and biller response.
 
 ```mermaid
 sequenceDiagram
@@ -102,5 +100,3 @@ sequenceDiagram
         end
     end
 ```
-
-
