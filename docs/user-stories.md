@@ -580,7 +580,7 @@
 
 **User Story:**
 > **As a** PayLink customer,  
-> **I want to** the system to support different billers using their own communication protocols and data formats,  
+> **I want** the system to support different billers using their own communication protocols and data formats,
 > **So that** I can pay electricity, water, and mobile bills through one platform.
 
 **Acceptance Criteria:**
@@ -700,7 +700,7 @@
 
 **User Story:**
 > **As a** PayLink customer,  
-> **I want to** the system to validate payment amounts against my single-payment and daily limits,  
+> **I want** the system to validate payment amounts against my single-payment and daily limits,  
 > **So that** payments exceeding the allowed limits are rejected with a clear reason.
 
 **Acceptance Criteria:**
@@ -739,7 +739,7 @@
 
 **User Story:**
 > **As a** PayLink system operator,  
-> **I want to** the system to detect when an account initiates more than five payments within 60 seconds,  
+> **I want** the system to detect when an account initiates more than five payments within 60 seconds,  
 > **So that** the account can be blocked temporarily to reduce suspicious activity.
 
 **Acceptance Criteria:**
