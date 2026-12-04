@@ -1,9 +1,9 @@
-# PayLink – User Stories (US-01 to US-09, US-10 to US-16, US-24 to US-30)
+# PayLink – User Stories (US-01 to US-30)
 
 **Project:** PayLink – Utility Bill-Payment & Digital Wallet Backend  
 **Document:** Functional Requirements Specification (Phase 1 Deliverable)  
-**Author / Role:** Person 1 (P1 – Product & Requirements Lead), Person 2 (P2 – Architecture Lead, Core Domain) and Person 4 (P4 – Quality & DevOps Lead)  
-**Assigned Scope:** FR-1 to FR-7 (P1 – Accounts, Wallet & Biller Catalog), FR-8 to FR-14 (P2 – Payment Core Domain & Biller Integration) and FR-22 to FR-28 (P4 – Notifications, Configuration, Audit, Reconciliation, Refund Requests & Reporting)  
+**Author / Role:** Person 1 (P1 – Product & Requirements Lead), Person 2 (P2 – Architecture Lead, Core Domain), Person 3 (P3 – Payment Flows & Interaction Design) and Person 4 (P4 – Quality & DevOps Lead)  
+**Assigned Scope:** FR-1 to FR-7 (P1 – Accounts, Wallet & Biller Catalog), FR-8 to FR-14 (P2 – Payment Core Domain & Biller Integration), FR-15 to FR-21 (P3 – Biller Integration, Fees & Commissions, Fraud Checks, Payment Processing & Account Controls) and FR-22 to FR-28 (P4 – Notifications, Configuration, Audit, Reconciliation, Refund Requests & Reporting)  
 **Specification Reference:** Student Brief Sections 2.2–2.6, 3.1 & 3.2  
 
 ---
@@ -28,6 +28,13 @@
 | **US-14** | FR-12 | **Must** | Funds held before biller call; released on failure | Payment Processing | Section 2.2 Step 5, Section 2.5, Section 2.7 #3 |
 | **US-15** | FR-13 | **Must** | Timeout becomes Unknown; re-queried by retry rules | Payment Processing | Section 2.5, Section 2.6, Section 2.7 #2 |
 | **US-16** | FR-14 | **Must** | TopUpNet callback handling; ignore duplicates | Biller Integration | Section 2.4, Section 2.7 #6 |
+| **US-17** | FR-15 | **Must** | Support 3 billers with distinct formats | Biller Integration | Section 2.4, Section 3.2 |
+| **US-18** | FR-16 | **Must** | Fee calculation (fixed, %, tiered, promotion) | Fees and Commissions | Section 2.6, Section 3.2 |
+| **US-19** | FR-17 | **Should** | Agent pays on behalf of customer (40% commission) | Fees and Commissions | Section 2.3, Section 3.2 |
+| **US-20** | FR-18 | **Must** | Payment above single/daily limit rejected | Fraud Checks | Section 2.6, Section 3.2 |
+| **US-21** | FR-19 | **Should** | Velocity rule: >5 payments in 60s blocks 10 min | Fraud Checks | Section 2.6, Section 3.2 |
+| **US-22** | FR-20 | **Must** | Support searches payment by reference & history | Payment Processing | Section 3.2 |
+| **US-23** | FR-21 | **Should** | Support blocks and unblocks an account | Accounts and Wallet | Section 3.2 |
 | **US-24** | FR-22 | **Must** | SMS and push notifications on completion and failure | Notifications | Section 2.2 Step 8, Section 3.2 |
 | **US-25** | FR-23 | **Should** | Failed notification retried 3 times then marked undelivered | Notifications | Section 2.6, Section 2.7 #5, Section 3.2 |
 | **US-26** | FR-24 | **Should** | Admin edits fee and limit values without redeploy | Configuration | Section 2.6, Section 3.2 |
@@ -567,7 +574,7 @@
 
 ---
 
-## 3. P3 User Stories & Acceptance Criteria (US-17 to US-23)
+## 4. P3 User Stories & Acceptance Criteria (US-17 to US-23)
 
 *Note: Person 3 (P3) is exclusively responsible for authoring user stories US-17 through US-23 covering Biller Integration, Fees and Commissions, Fraud Checks, Payment Processing, and Accounts and Wallet (FR-15 through FR-21). Acceptance criteria are strictly structured using the Given / When / Then format.*
 
@@ -838,7 +845,7 @@
   - **Then** PayLink reports that the account could not be found and makes no change.
 
 ---
-## 4. P4 User Stories & Acceptance Criteria (US-24 to US-30)
+## 5. P4 User Stories & Acceptance Criteria (US-24 to US-30)
 *Note: Person 4 is exclusively responsible for authoring user stories US-24 through US-30 covering Notifications, Configuration, Audit, Reconciliation, Refund Requests and Reporting (FR-22 through FR-28). Acceptance criteria are strictly structured using the Given / When / Then format.*
 
 ---

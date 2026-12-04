@@ -52,3 +52,4 @@ stateDiagram-v2
         Terminal states: Completed,
         Rejected, and Refunded.
     end note
+```
