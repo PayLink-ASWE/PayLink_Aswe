@@ -1,3 +1,4 @@
+
 name: CI
 
 on:
@@ -7,18 +8,46 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: paylink_test
+          POSTGRES_USER: paylink
+          POSTGRES_PASSWORD: paylink_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U paylink -d paylink_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: paylink_test
+      POSTGRES_USER: paylink
+      POSTGRES_PASSWORD: paylink_test_password
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt -r requirements-dev.txt
+
       - name: Lint
         run: ruff check .
+
       - name: Test with coverage
         run: python -m pytest --cov=app --cov-report=term-missing
+
       - name: Build Docker image
         run: docker build -t paylink:ci .
