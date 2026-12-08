@@ -1,0 +1,358 @@
+# Module Contracts
+
+## AuditPort
+
+Every module records its own audit events through
+`app.modules.audit.contracts.AuditPort`. The audit module owns the audit log;
+other modules never write to it directly.
+
+### Signature
+
+```python
+from typing import Protocol
+
+class AuditPort(Protocol):
+    def record(
+        self,
+        actor: str,
+        action: str,
+        entity_type: str,
+        entity_ref: str,
+        reason: str,
+        metadata: dict | None = None,
+    ) -> AuditRecord: ...
+```
+
+### Rules
+
+- **Append-only.** There is no update or delete operation. Corrections are
+  recorded as new entries.
+- **Reason is required.** `actor`, `action`, `entity_type`, `entity_ref` and
+  `reason` must be non-blank. `record` raises `ValueError` otherwise.
+- **Nobody writes to the audit table directly.** Every module owner calls
+  `AuditPort.record` for the actions they own.
+- **Timestamps are service-owned.** `occurred_at` is set by the implementation
+  in UTC; callers do not pass it.
+- **Metadata is copied.** The implementation stores a copy so later caller
+  mutations do not alter the saved record.
+
+### Usage
+
+```python
+from app.modules.audit.service import InMemoryAudit
+
+audit = InMemoryAudit()
+
+record = audit.record(
+    actor="admin-42",
+    action="refund.approved",
+    entity_type="payment",
+    entity_ref="pay-1001",
+    reason="Customer reported a duplicate charge",
+    metadata={"amount": "150.00", "currency": "EGP"},
+)
+```
+
+`audit.list_by_entity("pay-1001")` returns that entity's records in insertion
+order.
+
+---
+
+## P3 Module Contracts & Boundaries (Catalog, Fees & Biller Integration)
+
+**Owner:** Person 3 (P3)  
+**Stage:** Day 1 — Contracts & Interfaces Finalization  
+**Status:** Proposed for Team Review (Day 1 Baseline)  
+**Related Modules:**
+- `app/modules/biller_integration/` (`port.py`, `factory.py`, `callbacks_router.py`, `adapters/`, `mocks/`)
+- `app/modules/catalog/` (`contracts.py`, `schemas.py`)
+- `app/modules/fees/` (`contracts.py`)
+
+---
+
+### 1. P3 Module Responsibilities & Ownership Boundaries
+
+P3 owns the catalog, fee quotation, external biller integration boundary, and associated inquiry/admin/support HTTP boundaries:
+
+| Area | P3 Owns | Explicitly Outside P3 Ownership |
+|---|---|---|
+| **Biller Integration** | `BillerPort`, normalized provider DTOs, `BillerAdapterFactory`, ElectroCo / AquaCo / TopUpNet adapters & mock servers, ElectroCo v2 isolation, TopUpNet callback signature verification & event deduplication. | Payment lifecycle state transitions (`Initiated` $\to$ `FundsHeld` $\to$ `SentToBiller` $\to$ `Completed` / `Failed` / `Unknown` / `Rejected` / `Refunded`), idempotency keys, retry scheduling (1, 5, 15 min) — owned by **P2**. |
+| **Biller Catalog** | `CatalogQueryPort`, catalog Pydantic schemas, Billers & Services CRUD, `required_fields_spec` input validation, active/disabled filtering, Customer Inquiry API orchestration. | Wallet balance checks, holds, ledger entries, and fraud rules — owned by **P1** (and Fraud chain with **P2**). |
+| **Fees & Commissions** | `FeePort` quotation contract and the four fee strategies (Fixed, Percentage, Tiered, Promotion). | Crediting 40% agent commission to the agent's wallet ledger on completion — ledger writes owned by **P1**, orchestrated by **P2**. |
+| **Admin / Support APIs** | Catalog & Biller Admin API boundaries (`FR-6`), Support payment search & history API boundary (`FR-20`). | Centralized append-only `AuditPort` service & database persistence — owned by **P4**; Payment read data & state history — owned by **P2**. |
+
+**Cross-Module Isolation Rule:** P3 never accesses another module's SQLAlchemy models, repositories, or `PaymentService` internals directly. All cross-module interactions occur strictly through documented ports/protocols.
+
+---
+
+### 2. BillerPort Interface
+
+**Location:** `app/modules/biller_integration/port.py`
+
+`BillerPort` is a provider-independent `@runtime_checkable` `Protocol` implemented by every biller adapter (`ElectroCo`, `AquaCo`, `TopUpNet`, and optional `NetCo`). It contains zero references to ElectroCo JSON fields, AquaCo SOAP/XML envelopes, or TopUpNet-specific webhook schemas.
+
+```python
+@runtime_checkable
+class BillerPort(Protocol):
+    @property
+    def biller_code(self) -> str: ...
+
+    async def inquire(self, request: BillerInquiryRequest) -> BillerInquiryResult: ...
+
+    async def pay(self, request: BillerPaymentRequest) -> BillerPaymentResult: ...
+
+    async def query_status(
+        self,
+        payment_reference: str,
+        provider_reference: str | None = None,
+    ) -> BillerPaymentResult: ...
+
+    def parse_callback(
+        self,
+        raw_body: bytes,
+        headers: Mapping[str, str],
+    ) -> NormalizedCallbackEvent: ...
+```
+
+**Behavioral Rules:**
+- **Async Network Boundary:** `inquire`, `pay`, and `query_status` are asynchronous (`async def`) to support non-blocking `httpx` I/O and the 10-second live biller timeout (`Brief §2.6`).
+- **Normalized Outcomes (`BillerOutcome`):** Adapters map all provider-specific statuses and transport timeouts into exactly four normalized outcomes:
+  - `accepted` — Async biller (e.g., TopUpNet) accepted the request for later callback; **not** final success (`US-16`, `US-17`).
+  - `completed` — Provider confirmed bill settlement.
+  - `failed` — Provider explicitly refused payment (must carry `reason` or `error_code`).
+  - `unknown` — Timeout (>10s) or ambiguous transport response (`SentToBiller` $\to$ `Unknown`).
+- **Callback Support:** Synchronous-only adapters (e.g., ElectroCo, AquaCo) raise `BillerCallbackUnsupportedError` if `parse_callback` is invoked.
+
+---
+
+### 3. DTO Definitions & Validation Rules
+
+All P3 integration and catalog DTOs are defined with Pydantic v2 (`extra="forbid"`) and enforce strict monetary typing:
+- **Exact EGP Decimal Enforcement:** Monetary fields (`bill_amount`, `service_fee`, `fee_amount`, `total_amount`, `min_amount`, `max_amount`, `amount`) accept `Decimal`, `int`, or numeric strings quantized to 2 decimal places (`DECIMAL(12,2)` in EGP), and **explicitly reject `float` and `bool`** with a `ValidationError`.
+- **Non-Blank Identifiers:** `biller_code`, `service_code`, `payment_reference`, `customer_account_number`, `idempotency_key`, `event_id`, and administrative `reason` reject empty or whitespace-only strings.
+
+#### Key Biller Integration DTOs (`app/modules/biller_integration/port.py`)
+- `BillerInquiryRequest`: `biller_code`, `service_code`, `customer_account_number`, `extra_fields: dict[str, str]`
+- `BillerInquiryResult` *(frozen)*: `biller_code`, `service_code`, `customer_account_number`, `bill_amount` (`>= 0.00`), `currency="EGP"`, `biller_reference`, `customer_name`, `is_payable`, `reason`
+- `BillerPaymentRequest`: `payment_reference`, `biller_code`, `service_code`, `customer_account_number`, `bill_amount` (`> 0.00`), `currency="EGP"`, `idempotency_key`, `callback_url`
+- `BillerPaymentResult` *(frozen)*: `outcome: BillerOutcome`, `biller_code`, `payment_reference`, `provider_reference`, `error_code`, `reason`, `amount`, `currency="EGP"`, `occurred_at` (UTC). Enforces that `FAILED` results provide `reason` or `error_code`.
+- `NormalizedCallbackEvent` *(frozen)*: `event_id`, `biller_code`, `payment_reference`, `result: BillerPaymentResult` (validates `biller_code` and `payment_reference` match `result`).
+- `ProviderResultAck` *(frozen)*: `payment_reference`, `accepted`, `duplicate`, `payment_state`.
+
+#### Key Catalog & Inquiry DTOs (`app/modules/catalog/schemas.py`, `app/modules/catalog/contracts.py`)
+- `RequiredFieldSpec`: `field_key`, `label`, `input_type`, `required`, `regex_pattern`, `helper_text`
+- `BillerCreateRequest` / `BillerUpdateRequest` / `BillerResponse`: `biller_code`, `name`, `category`, `protocol` (`REST_JSON` | `SOAP_XML` | `REST_ASYNC` | `BATCH_CSV`), `status` (`ACTIVE` | `DISABLED`), `reason` (on mutations for `AuditPort`)
+- `BillerServiceCreateRequest` / `BillerServiceUpdateRequest` / `BillerServiceResponse`: `service_code`, `service_name`, `min_amount`, `max_amount` (validates `min_amount <= max_amount`), `required_fields_spec`, `status`, `reason`
+- `BillInquiryRequest` / `BillInquiryResponse`: combines inquiry amount, `service_fee`, `total_amount` (`== bill_amount + service_fee`), `currency="EGP"`, `applied_strategy`
+- `CatalogQueryPort` *(Protocol)*: `list_active_billers(category)`, `get_active_service(biller_code, service_code)`, `validate_service_inputs(...)`
+
+---
+
+### 4. Factory Behavior (`BillerAdapterFactory`)
+
+**Location:** `app/modules/biller_integration/factory.py`
+
+`BillerAdapterFactory` uses a **registry pattern** mapping normalized uppercase `biller_code` strings to `BillerPort` instances:
+
+- `register(adapter: BillerPort) -> None`: registers an adapter under `adapter.biller_code.strip().upper()`.
+- `get_adapter(biller_code: str) -> BillerPort`: returns the matching `BillerPort` instance; raises `UnknownBillerError(biller_code)` (subclass of `BillerIntegrationError` and `LookupError`) for blank or unregistered codes.
+- `is_registered(biller_code: str) -> bool` and `list_billers() -> tuple[str, ...]`: helper inspection methods.
+
+**Extensibility Guarantee (`NFR-4` / Hard Case #8):** There are zero hardcoded `if/elif` provider branches in the factory or calling services. Adding a new biller requires only implementing `BillerPort` in a new adapter package and registering it during application wiring/configuration.
+
+---
+
+### 5. FeePort Interface
+
+**Location:** `app/modules/fees/contracts.py`
+
+`FeePort` exposes fee quotation using exact `Decimal` arithmetic (`EGP`, never `float`), without hardcoding fee constants inside the contract itself:
+
+```python
+class FeeStrategyType(StrEnum):
+    FIXED = "FIXED"
+    PERCENTAGE = "PERCENTAGE"
+    TIERED = "TIERED"
+    PROMOTION = "PROMOTION"
+
+@runtime_checkable
+class FeePort(Protocol):
+    async def quote(self, request: FeeQuoteRequest) -> FeeQuoteResult: ...
+```
+
+- **`FeeQuoteRequest`:** `biller_code`, `category`, `service_code` (optional), `bill_amount` (`> 0.00` `Decimal`), `currency="EGP"`, `quoted_at` (UTC timestamp for promotion window evaluation).
+- **`FeeQuoteResult` *(frozen)*:** `bill_amount`, `fee_amount` (`>= 0.00`), `total_amount` (validated `== bill_amount + fee_amount`), `currency="EGP"`, `applied_strategy: FeeStrategyType`, `applied_rule_id`, `is_promotional`.
+- **Day 2 Implementation Note:** The four concrete Strategy implementations (`FIXED`, `PERCENTAGE`, `TIERED`, `PROMOTION`) and runtime-editable DB fee rules (`FR-24`) will be implemented on Day 2 using Brief §2.6 values.
+
+---
+
+### 6. TopUpNet Callback Handoff Contract (P3 $\leftrightarrow$ P2)
+
+**Location:** `app/modules/biller_integration/port.py` (`CallbackDeduplicationPort`, `PaymentResultPort`)
+
+Asynchronous callbacks (e.g., TopUpNet `FR-14` / `US-16` / Hard Case #6) follow a strict separation of responsibilities:
+
+```text
+TopUpNet Webhook ──▶ [P3: callbacks_router + TopUpNetAdapter]
+                        1. Verify signature / auth (invalid -> HTTP 401/403, no state change)
+                        2. Validate payload & normalize to NormalizedCallbackEvent
+                        3. Check CallbackDeduplicationPort.is_processed(biller_code, event_id)
+                           └─ If duplicate -> acknowledge HTTP 200 OK, ignore & log
+                        4. Call P2 PaymentResultPort.apply_provider_result(event.result)
+                        5. Mark event processed via CallbackDeduplicationPort.mark_processed(...)
+                     ──▶ [P2: PaymentService.apply_provider_result(BillerPaymentResult)]
+                        6. Perform Payment state transition (SentToBiller/Unknown -> Completed or Failed->Refunded)
+                        7. Trigger ledger capture / hold release & return ProviderResultAck
+```
+
+- **P3 never imports or calls `PaymentService` internals or mutates `Payment` states directly.**
+- **Missing Specification Notice:** The Student Brief, SRS, and design docs do not define TopUpNet's exact HTTP signature header name, signing algorithm (e.g., HMAC-SHA256 vs static secret header), shared key config name, or raw JSON callback schema. These remain uninvented and are recorded in Section 9 (Open Questions).
+
+---
+
+### 7. Inquiry, Admin & Support API Scope
+
+The following REST endpoints define P3's API scope (to be implemented on Day 2+ after contracts and dependencies are confirmed).
+
+| Endpoint | Purpose | Request / Response Shape | Authorization Boundary | AuditPort Requirement |
+|---|---|---|---|---|
+| `GET /api/v1/billers` | Customer/Agent browses active billers and required input fields (`FR-7`, `US-09`). Excludes `DISABLED` billers/services. | Query: `?category=` (optional) <br>Response: `list[BillerCatalogSummary]` | Authenticated `CUSTOMER` or `AGENT` (from `US-09` & Use Case `UC1`). | Not required (read-only public catalog lookup). |
+| `POST /api/v1/billers/{biller_code}/services/{service_code}/inquiry` | Validates service inputs, queries `BillerPort.inquire()`, quotes fee via `FeePort.quote()`, returns amount + fee + total without creating a Payment (`FR-8`, `US-10`). | Body: `BillInquiryRequest` (or account number + `extra_fields`) <br>Response: `BillInquiryResponse` | Authenticated `CUSTOMER` or `AGENT` (per Use Case `UC2` & `seq-pay-bill.md`). | Not required (inquiry creates no payment or money movement). |
+| `POST /api/v1/admin/billers` | Add a new biller to the catalog (`FR-6`, `US-08`). | Body: `BillerCreateRequest` <br>Response: `BillerResponse` (`201 Created`) | **Strictly `ADMIN` only.** `CUSTOMER`, `SUPPORT`, `AGENT` $\to$ `403 Forbidden` (`AC-08.4`). | **Mandatory:** `AuditPort.record(actor, "biller.created", "biller", biller_code, reason, metadata)`. |
+| `PATCH /api/v1/admin/billers/{biller_code}` | Edit biller details or enable/disable biller (`FR-6`, `US-08`). | Body: `BillerUpdateRequest` <br>Response: `BillerResponse` | **Strictly `ADMIN` only** (`403 Forbidden` otherwise, `AC-08.4`). | **Mandatory:** `AuditPort.record(actor, "biller.updated" \| "biller.disabled", "biller", biller_code, reason, metadata)`. |
+| `POST /api/v1/admin/billers/{biller_code}/services` | Add a service with `min_amount`, `max_amount`, and `required_fields_spec` (`FR-6`, `US-08`). | Body: `BillerServiceCreateRequest` <br>Response: `BillerServiceResponse` (`201 Created`) | **Strictly `ADMIN` only** (`403 Forbidden` otherwise). | **Mandatory:** `AuditPort.record(actor, "biller_service.created", "biller_service", f"{biller_code}:{service_code}", reason, metadata)`. |
+| `PATCH /api/v1/admin/billers/{biller_code}/services/{service_code}` | Edit service limits, `required_fields_spec`, or status (`FR-6`, `US-08`). | Body: `BillerServiceUpdateRequest` <br>Response: `BillerServiceResponse` | **Strictly `ADMIN` only** (`403 Forbidden` otherwise). | **Mandatory:** `AuditPort.record(actor, "biller_service.updated", "biller_service", f"{biller_code}:{service_code}", reason, metadata)`. |
+| `GET /api/v1/support/payments/{payment_reference}` | Support employee searches a payment by reference and views full state-transition history (`FR-20`, `US-22`). | Path: `payment_reference` <br>Response: P2-defined payment detail + `payment_state_history` list (`404` if not found, `AC-22.3`). | **Strictly `SUPPORT` role** (`AC-22.4` denies non-support users with `403 Forbidden`). | Optional/open question for read-only lookups (see Section 9). |
+| `POST /api/v1/callbacks/topupnet` | Receives TopUpNet async webhook callbacks (`FR-14`, `US-16`). | Headers + raw body (provider-specific) <br>Response: `200 OK` ack (or `401`/`403` on invalid signature). | Provider webhook signature verification (no user JWT). | Log duplicate callbacks; P2/P1 audit resulting payment/ledger changes. |
+
+---
+
+### 8. Dependencies on P1, P2, and P4
+
+| Dependency Owner | Interface / Artifact Needed by P3 | Purpose in P3 |
+|---|---|---|
+| **P1** | `app/core/database.py` (async SQLAlchemy session & `Base`) & Alembic setup | Persistence for `billers`, `biller_services`, `fee_rules`, and callback deduplication records. |
+| **P1** | `app/core/config.py` (settings) & `app/core/money.py` (shared EGP Decimal helper) | Biller base URLs, 10s timeout config, TopUpNet callback secret config, shared EGP rounding. |
+| **P2** | `app/modules/payments/contracts.py` (`PaymentResultPort.apply_provider_result`, and a read contract e.g. `PaymentQueryPort` for `FR-20` reference search) | Receiving normalized biller/callback results from P3 and serving payment + history details for the Support search API. |
+| **P2** | `app/core/security.py` & `app/core/errors.py` | FastAPI role-check dependencies (`ADMIN`, `SUPPORT`, `CUSTOMER`, `AGENT`) and shared HTTP exception mapping. |
+| **P4** | `app/modules/audit/contracts.py` (`AuditPort`) | Mandatory audit recording for every catalog/biller admin mutation (`FR-6`, `FR-25`, `US-08`, `US-27`). |
+
+---
+
+### 9. Open Questions Requiring Team Agreement
+
+1. **TopUpNet Callback Signature & Payload Schema (with P2 & Mock Design):** What exact HTTP signature header name (e.g., `X-TopUpNet-Signature`), algorithm (HMAC-SHA256 vs shared token), timestamp replay tolerance, secret env var, and JSON payload field names (`event_id`, `payment_reference`, `provider_reference`, `status`) will the TopUpNet mock and adapter use?
+2. **Router File Ownership Alignment (`admin/router.py` & `support/router.py`):** Existing placeholder comments mark `app/modules/admin/router.py` as `# Owner: P4` and `app/modules/support/router.py` as `# Owner: P2/P4`, while `app/modules/catalog/router.py` is `# Owner: P3`. Should P3 define catalog admin routes inside `catalog/router.py` (under `/api/v1/admin/billers`) and register a P3 support router (or collaborate on `support/router.py` for `FR-20` `GET /api/v1/support/payments/{payment_reference}`)?
+3. **Inquiry API Ownership Collaboration (`FR-8` / `US-10`):** `US-10` (`FR-8`) is assigned to P2 in `user-stories.md` while the Inquiry API endpoint is in P3's Day 1 scope. Should P3 expose the Inquiry endpoint in `catalog/router.py` (or a dedicated inquiry router) delegating to `CatalogQueryPort` + `BillerPort` + `FeePort`, and should P2 also consume `BillerPort` and `FeePort` during payment execution (`POST /payments`)?
+4. **Support Read Auditing & Admin Support Access (`FR-20`):** Should `GET /api/v1/support/payments/{payment_reference}` emit an `AuditPort.record` event for read access (PII/compliance), and is `ADMIN` allowed alongside `SUPPORT` or strictly `SUPPORT` only per `US-22` `AC-22.4`?
+5. **Callback Deduplication Persistence:** Should callback deduplication (`CallbackDeduplicationPort`) be backed by a dedicated PostgreSQL table (`callback_events` with `UNIQUE(biller_code, event_id)`) or derived from P2's `payments`/`payment_state_history` state?
+6. **Agent Commission Contract Placement (`FR-17`):** Should `FeePort` include an `async def calculate_commission(fee_amount: Decimal) -> Decimal` method (or a separate `CommissionPort` in `app/modules/fees/contracts.py`) for P2 to invoke when a payment transitions to `Completed`?
+7. **Support of `"GAS"` Category (`US-08` `AC-08.1`):** `US-08` `AC-08.1` uses `"GAS"` (`GASCO`) as an example category when an admin adds a biller, whereas `class-diagram.md` enumerates only `ELECTRICITY`, `WATER`, `MOBILE`, `INTERNET`. Day 1 DTOs keep `category: NonBlankStr` flexible; the team should confirm how a custom category maps to a `FeeRule` on Day 2.
+
+---
+
+### 10. Short Request & Response Examples
+
+#### Example A: `BillerPort.inquire` (`BillerInquiryRequest` $\to$ `BillerInquiryResult`)
+```json
+// BillerInquiryRequest
+{
+  "biller_code": "ELECTROCO",
+  "service_code": "POSTPAID_ELECTRICITY",
+  "customer_account_number": "1234567890",
+  "extra_fields": {}
+}
+
+// BillerInquiryResult
+{
+  "biller_code": "ELECTROCO",
+  "service_code": "POSTPAID_ELECTRICITY",
+  "customer_account_number": "1234567890",
+  "bill_amount": "350.00",
+  "currency": "EGP",
+  "biller_reference": "ELC-INQ-9001",
+  "customer_name": "Sara Ahmed",
+  "is_payable": true,
+  "reason": null
+}
+```
+
+#### Example B: `FeePort.quote` (`FeeQuoteRequest` $\to$ `FeeQuoteResult`)
+```json
+// FeeQuoteRequest
+{
+  "biller_code": "ELECTROCO",
+  "category": "ELECTRICITY",
+  "service_code": "POSTPAID_ELECTRICITY",
+  "bill_amount": "350.00",
+  "currency": "EGP"
+}
+
+// FeeQuoteResult
+{
+  "bill_amount": "350.00",
+  "fee_amount": "2.50",
+  "total_amount": "352.50",
+  "currency": "EGP",
+  "applied_strategy": "FIXED",
+  "applied_rule_id": "rule-elec-fixed",
+  "is_promotional": false
+}
+```
+
+#### Example C: `BillerPort.pay` (`BillerPaymentRequest` $\to$ `BillerPaymentResult`)
+```json
+// BillerPaymentRequest
+{
+  "payment_reference": "PAY-20261208-0001",
+  "biller_code": "TOPUPNET",
+  "service_code": "PREPAID_TOPUP",
+  "customer_account_number": "01012345678",
+  "bill_amount": "100.00",
+  "currency": "EGP",
+  "idempotency_key": "idem-9f2c1a",
+  "callback_url": "https://paylink.local/api/v1/callbacks/topupnet"
+}
+
+// BillerPaymentResult (initial async acceptance — NOT final success)
+{
+  "outcome": "accepted",
+  "biller_code": "TOPUPNET",
+  "payment_reference": "PAY-20261208-0001",
+  "provider_reference": "TUN-77412",
+  "error_code": null,
+  "reason": null,
+  "amount": "100.00",
+  "currency": "EGP",
+  "occurred_at": "2026-12-08T10:00:00Z"
+}
+```
+
+#### Example D: Normalized Callback Handoff (`NormalizedCallbackEvent` $\to$ `ProviderResultAck`)
+```json
+// NormalizedCallbackEvent handed from P3 adapter -> deduplication -> P2 PaymentResultPort
+{
+  "event_id": "evt-tun-8812",
+  "biller_code": "TOPUPNET",
+  "payment_reference": "PAY-20261208-0001",
+  "result": {
+    "outcome": "completed",
+    "biller_code": "TOPUPNET",
+    "payment_reference": "PAY-20261208-0001",
+    "provider_reference": "TUN-77412",
+    "error_code": null,
+    "reason": null,
+    "amount": "100.00",
+    "currency": "EGP",
+    "occurred_at": "2026-12-08T10:02:15Z"
+  }
+}
+
+// ProviderResultAck returned by P2 apply_provider_result()
+{
+  "payment_reference": "PAY-20261208-0001",
+  "accepted": true,
+  "duplicate": false,
+  "payment_state": "Completed"
+}
+```
