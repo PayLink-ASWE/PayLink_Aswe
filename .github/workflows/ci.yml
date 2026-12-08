@@ -19,6 +19,6 @@ jobs:
       - name: Lint
         run: ruff check .
       - name: Test with coverage
-        run: pytest --cov=app --cov-report=term-missing
+        run: python -m pytest --cov=app --cov-report=term-missing
       - name: Build Docker image
         run: docker build -t paylink:ci .
