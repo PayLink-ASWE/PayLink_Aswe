@@ -1,8 +1,16 @@
 from fastapi import FastAPI
 
-app = FastAPI()
+import app.models
+from app.modules.accounts.router import router as accounts_router
+from app.modules.wallet.router import router as wallet_router
+
+app = FastAPI(title="PayLink API")
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+app.include_router(accounts_router)
+app.include_router(wallet_router)
