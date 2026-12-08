@@ -46,6 +46,9 @@ jobs:
       - name: Lint
         run: ruff check .
 
+      - name: Run database migrations
+        run: alembic upgrade head
+
       - name: Test with coverage
         run: python -m pytest --cov=app --cov-report=term-missing
 
