@@ -74,7 +74,7 @@ def run_migrations_online() -> None:
         return
 
     url = _resolve_database_url()
-    if url.startswith("postgresql+asyncpg://") or url.startswith("sqlite+aiosqlite://"):
+    if url.startswith(("postgresql+asyncpg://", "sqlite+aiosqlite://")):
         asyncio.run(run_async_migrations(url))
         return
 

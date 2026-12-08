@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Protocol
 
@@ -180,7 +180,7 @@ class AccountsService:
             customer_id=customer_id,
             national_id=cleaned_nid,
             daily_limit=self._verified_daily_limit,
-            verified_at=datetime.now(timezone.utc),
+            verified_at=datetime.now(UTC),
         )
         await self._record_audit(
             action="CUSTOMER_VERIFIED",

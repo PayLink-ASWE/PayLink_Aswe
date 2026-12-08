@@ -77,7 +77,7 @@ class Settings(BaseSettings):
             raise ValueError(
                 "BASIC_DAILY_LIMIT_EGP cannot exceed VERIFIED_DAILY_LIMIT_EGP."
             )
-        if not (Decimal("0") <= self.agent_commission_rate <= Decimal("1")):
+        if not (Decimal(0) <= self.agent_commission_rate <= Decimal(1)):
             raise ValueError("AGENT_COMMISSION_RATE must be between 0 and 1.")
         return self
 

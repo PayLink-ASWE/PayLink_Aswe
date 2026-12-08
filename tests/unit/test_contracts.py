@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import inspect
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from app.core.money import Money
@@ -115,7 +115,7 @@ def test_accounts_port_when_inspected_then_exposes_required_async_operations() -
         fn = getattr(AccountsPort, name)
         assert inspect.iscoroutinefunction(fn), f"AccountsPort.{name} must be async"
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     acc = AccountProfile(
         user_id=1,
         full_name="Sara Ahmed",

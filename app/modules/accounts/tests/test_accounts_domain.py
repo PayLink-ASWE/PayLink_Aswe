@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+
 import pytest
 
 from app.modules.accounts.contracts import (
@@ -41,7 +42,7 @@ def test_validate_email_and_national_id_when_valid_and_invalid_then_enforced() -
 
 
 def test_evaluate_is_blocked_when_manual_or_velocity_block_then_respects_expiry() -> None:
-    now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=UTC)
 
     assert evaluate_is_blocked(UserStatus.BLOCKED, None, at=now) is True
     assert evaluate_is_blocked(UserStatus.ACTIVE, None, at=now) is False

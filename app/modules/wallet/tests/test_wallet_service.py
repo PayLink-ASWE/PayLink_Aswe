@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
+
 import pytest
 
 from app.core.money import InvalidMoneyError, Money
@@ -118,7 +119,7 @@ class FakeWalletRepository:
                 raise DuplicateLedgerOperationError(
                     f"Duplicate ledger operation {p.operation_type.value} for {p.reference_id}."
                 )
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for p in entries:
             self._entries.append(
                 LedgerEntryRecord(

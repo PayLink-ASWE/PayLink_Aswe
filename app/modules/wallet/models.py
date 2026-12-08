@@ -57,7 +57,7 @@ class WalletModel(Base):
         onupdate=func.now(),
     )
 
-    user: Mapped["UserModel"] = relationship(  # type: ignore[name-defined]  # noqa: F821
+    user: Mapped[UserModel] = relationship(  # type: ignore[name-defined]  # noqa: F821
         "UserModel",
         back_populates="wallet",
     )

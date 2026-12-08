@@ -55,7 +55,7 @@ def _raise_http_for_account_error(exc: AccountError) -> None:
 )
 async def register_customer(
     payload: RegisterCustomerRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = Depends(get_db_session), # noqa: B008
 ) -> CustomerProfileResponse:
     """Register a basic customer account and provision its EGP wallet (FR-1)."""
     service = _build_accounts_service(session)
@@ -89,7 +89,7 @@ async def register_customer(
 async def verify_customer(
     account_id: int,
     payload: VerifyCustomerRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = Depends(get_db_session), # noqa: B008
 ) -> CustomerProfileResponse:
     """Upgrade a basic customer to VERIFIED and raise daily limit (FR-2)."""
     service = _build_accounts_service(session)

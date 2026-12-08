@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Protocol, runtime_checkable
 
 from app.core.money import Money
@@ -95,7 +95,7 @@ class AccountBlockCheckHandler(FraudHandler):
         self._accounts = accounts_port
 
     async def _evaluate(self, context: FraudCheckContext) -> FraudCheckResult:
-        now = context.checked_at or datetime.now(timezone.utc)
+        now = context.checked_at or datetime.now(UTC)
         if await self._accounts.is_account_blocked(context.customer_id, at=now):
             profile = await self._accounts.get_account_by_id(context.customer_id)
             return FraudCheckResult(
@@ -146,7 +146,7 @@ class DailyLimitCheckHandler(FraudHandler):
         self._activity = payment_activity_port
 
     async def _evaluate(self, context: FraudCheckContext) -> FraudCheckResult:
-        now = context.checked_at or datetime.now(timezone.utc)
+        now = context.checked_at or datetime.now(UTC)
         local_now = now.astimezone(EGYPT_TZ)
         day_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
         day_end = day_start + timedelta(days=1)
@@ -192,7 +192,7 @@ class VelocityCheckHandler(FraudHandler):
         self._block_minutes = block_minutes
 
     async def _evaluate(self, context: FraudCheckContext) -> FraudCheckResult:
-        now = context.checked_at or datetime.now(timezone.utc)
+        now = context.checked_at or datetime.now(UTC)
         since = now - timedelta(seconds=self._window_seconds)
         recent_count = await self._activity.count_recent_payments(
             context.customer_id,

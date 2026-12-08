@@ -2,8 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
-from typing import Union
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 
 CURRENCY_EGP = "EGP"
 DECIMAL_PLACES = Decimal("0.01")
@@ -14,7 +13,7 @@ MAX_NUMERIC_12_2 = Decimal("9999999999.99")
 # Kept configurable pending formal team/SRS confirmation vs ROUND_HALF_UP.
 DEFAULT_ROUNDING = ROUND_HALF_EVEN
 
-MoneyInput = Union[Decimal, int, str]
+MoneyInput = Decimal | int | str
 
 
 class FloatNotAllowedError(TypeError):
@@ -193,7 +192,7 @@ class Money:
     ) -> Money:
         """Multiply money by an exact Decimal/int/str factor and round to 2 decimals."""
         dec_factor = _to_raw_decimal(factor)
-        if dec_factor < Decimal("0"):
+        if dec_factor < Decimal(0):
             raise InvalidMoneyError(
                 f"Multiplication factor cannot be negative: {dec_factor}."
             )

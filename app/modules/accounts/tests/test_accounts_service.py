@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+
 import pytest
 
 from app.core.money import Money
@@ -254,7 +255,7 @@ def test_accounts_service_when_block_and_unblock_then_updates_blocking_state() -
         cust = await svc.register_customer(
             RegisterCustomerInput("Sara", "01012345678", "sara@example.com", "Pass123!")
         )
-        now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=UTC)
 
         assert await svc.is_account_blocked(cust.user_id, at=now) is False
 

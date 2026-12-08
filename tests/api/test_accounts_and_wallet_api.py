@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
 import uuid
+from typing import Any
 
 from sqlalchemy import text
 
@@ -164,7 +164,7 @@ def test_accounts_and_wallet_api_end_to_end_on_postgresql() -> None:
             if user_id is not None:
                 engine = create_engine_from_settings(get_settings())
                 session_factory = create_session_factory(engine)
-                async with session_factory() as session:
+                async with session_factory() as session: # noqa: SIM117
                     async with session.begin():
                         if wallet_id is not None:
                             await session.execute(

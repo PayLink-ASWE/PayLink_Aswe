@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal
+
 import pytest
 
 from app.core.money import (
@@ -16,7 +17,7 @@ from app.core.money import (
 
 def test_money_when_valid_decimal_input_then_preserves_two_decimal_places() -> None:
     m1 = Money(Decimal("352.50"))
-    m2 = Money.from_value(Decimal("10"))
+    m2 = Money.from_value(Decimal(10))
     m3 = Money.from_value(" 199.9 ")
     m4 = Money.from_value(5)
 

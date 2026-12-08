@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import asyncio
-from decimal import Decimal
 import uuid
+from decimal import Decimal
 
 from sqlalchemy import text
 
@@ -23,28 +23,27 @@ def test_hc4_concurrent_wallet_holds_when_balance_covers_only_one_then_one_succe
         session_factory = create_session_factory(engine)
         suffix = uuid.uuid4().hex[:8]
 
-        async with session_factory() as session:
-            async with session.begin():
-                user = UserModel(
-                    phone_number=f"011{suffix[:8]}",
-                    email=f"hc4_{suffix}@example.com",
-                    password_hash="hashed",
-                    full_name="HC4 Concurrency User",
-                    role="CUSTOMER",
-                    status="ACTIVE",
-                )
-                session.add(user)
-                await session.flush()
-                svc = WalletService(SqlAlchemyWalletRepository(session))
-                wallet = await svc.create_wallet(user.id)
-                await svc.top_up(
-                    wallet.wallet_id,
-                    Money(Decimal("100.00")),
-                    f"HC4-TOP-{suffix}",
-                    TopUpSource.SIMULATED_CARD,
-                )
-                user_id = user.id
-                wallet_id = wallet.wallet_id
+        async with session_factory() as session, session.begin():
+            user = UserModel(
+                phone_number=f"011{suffix[:8]}",
+                email=f"hc4_{suffix}@example.com",
+                password_hash="hashed",
+                full_name="HC4 Concurrency User",
+                role="CUSTOMER",
+                status="ACTIVE",
+            )
+            session.add(user)
+            await session.flush()
+            svc = WalletService(SqlAlchemyWalletRepository(session))
+            wallet = await svc.create_wallet(user.id)
+            await svc.top_up(
+                wallet.wallet_id,
+                Money(Decimal("100.00")),
+                f"HC4-TOP-{suffix}",
+                TopUpSource.SIMULATED_CARD,
+            )
+            user_id = user.id
+            wallet_id = wallet.wallet_id
 
         async def attempt_hold(payment_ref: str) -> str:
             async with session_factory() as session:
@@ -75,20 +74,19 @@ def test_hc4_concurrent_wallet_holds_when_balance_covers_only_one_then_one_succe
                 hold_entries = [e for e in entries if e.operation_type == "PAYMENT_HOLD"]
                 assert len(hold_entries) == 2
         finally:
-            async with session_factory() as session:
-                async with session.begin():
-                    await session.execute(
-                        text("DELETE FROM ledger_entries WHERE wallet_id = :wid"),
-                        {"wid": wallet_id},
-                    )
-                    await session.execute(
-                        text("DELETE FROM wallets WHERE id = :wid"),
-                        {"wid": wallet_id},
-                    )
-                    await session.execute(
-                        text("DELETE FROM users WHERE id = :uid"),
-                        {"uid": user_id},
-                    )
+            async with session_factory() as session, session.begin():
+                await session.execute(
+                    text("DELETE FROM ledger_entries WHERE wallet_id = :wid"),
+                    {"wid": wallet_id},
+                )
+                await session.execute(
+                    text("DELETE FROM wallets WHERE id = :wid"),
+                    {"wid": wallet_id},
+                )
+                await session.execute(
+                    text("DELETE FROM users WHERE id = :uid"),
+                    {"uid": user_id},
+                )
             await engine.dispose()
 
     asyncio.run(_run())

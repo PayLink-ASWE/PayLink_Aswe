@@ -54,7 +54,7 @@ def _raise_http_for_wallet_error(exc: WalletError | InvalidMoneyError) -> None:
 @router.get("", response_model=WalletBalanceResponse)
 async def get_wallet(
     user_id: int = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = Depends(get_db_session), # noqa: B008
 ) -> WalletBalanceResponse:
     """Return available and held balances derived from the ledger (FR-3, FR-5)."""
     service = _build_wallet_service(session)
@@ -77,7 +77,7 @@ async def get_wallet_ledger(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user_id: int = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = Depends(get_db_session), # noqa: B008
 ) -> LedgerHistoryResponse:
     """Return immutable ledger transaction history for the caller's wallet (FR-3)."""
     service = _build_wallet_service(session)
@@ -117,7 +117,7 @@ async def get_wallet_ledger(
 async def top_up_wallet(
     payload: TopUpRequest,
     user_id: int = Depends(get_current_user_id),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = Depends(get_db_session), # noqa: B008
 ) -> TopUpResponse:
     """Credit the caller's wallet via simulated card or agent cash (FR-4)."""
     service = _build_wallet_service(session)

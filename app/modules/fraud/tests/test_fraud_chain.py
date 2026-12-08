@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -66,7 +66,7 @@ def _make_context(
         total_amount=bill + fee,
         biller_code="ELECTROCO",
         service_code="ELECTRICITY_BILL",
-        checked_at=checked_at or datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc),
+        checked_at=checked_at or datetime(2026, 12, 8, 12, 0, 0, tzinfo=UTC),
     )
 
 
@@ -113,7 +113,7 @@ def test_fraud_chain_when_account_blocked_then_short_circuits_without_querying_a
         cust = await accounts.register_customer(
             RegisterCustomerInput("Sara", "01012345678", "sara@example.com", "Password123!")
         )
-        now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=UTC)
         await accounts.block_account(cust.user_id, "Manual block")
 
         activity = FakePaymentActivityPort()
@@ -204,7 +204,7 @@ def test_fraud_chain_when_velocity_exceeds_5_in_60s_then_blocks_for_10_minutes()
         cust = await accounts.register_customer(
             RegisterCustomerInput("Sara", "01012345678", "sara@example.com", "Password123!")
         )
-        now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 12, 8, 12, 0, 0, tzinfo=UTC)
 
         # 5th payment (4 prior) passes
         svc_5th = FraudService(

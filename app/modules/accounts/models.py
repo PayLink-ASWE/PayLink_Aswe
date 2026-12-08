@@ -68,7 +68,7 @@ class UserModel(Base):
         back_populates="user",
         uselist=False,
     )
-    wallet: Mapped["WalletModel | None"] = relationship(  # type: ignore[name-defined]  # noqa: F821
+    wallet: Mapped[WalletModel | None] = relationship(  # type: ignore[name-defined]  # noqa: F821
         "WalletModel",
         back_populates="user",
         uselist=False,

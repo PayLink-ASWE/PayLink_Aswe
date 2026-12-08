@@ -1,7 +1,7 @@
 # Owner: P1/P2 | fraud service
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.core.config import Settings, get_settings
 from app.modules.accounts.contracts import AccountsPort
@@ -40,7 +40,7 @@ class FraudService:
                 total_amount=context.total_amount,
                 biller_code=context.biller_code,
                 service_code=context.service_code,
-                checked_at=datetime.now(timezone.utc),
+                checked_at=datetime.now(UTC),
             )
         )
         return await self._head.handle(normalized_context)

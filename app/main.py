@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-import app.models  # noqa: F401 - register all 14 ORM models in Base.metadata
+import app.models
 from app.modules.accounts.router import router as accounts_router
 from app.modules.wallet.router import router as wallet_router
 

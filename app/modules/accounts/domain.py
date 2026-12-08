@@ -1,11 +1,11 @@
 # Owner: P1 | accounts domain
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from decimal import Decimal
 import hashlib
 import re
 import secrets
+from datetime import UTC, datetime
+from decimal import Decimal
 
 from app.core.money import Money
 from app.modules.accounts.contracts import (
@@ -89,9 +89,9 @@ def evaluate_is_blocked(
         return True
     if blocked_until is None:
         return False
-    now = at or datetime.now(timezone.utc)
+    now = at or datetime.now(UTC)
     if blocked_until.tzinfo is None:
-        blocked_until = blocked_until.replace(tzinfo=timezone.utc)
+        blocked_until = blocked_until.replace(tzinfo=UTC)
     if now.tzinfo is None:
-        now = now.replace(tzinfo=timezone.utc)
+        now = now.replace(tzinfo=UTC)
     return blocked_until > now
