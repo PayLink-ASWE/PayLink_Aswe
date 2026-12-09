@@ -11,6 +11,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -25,6 +26,11 @@ class NotificationModel(Base):
 
     __tablename__ = "notifications"
     __table_args__ = (
+        UniqueConstraint(
+            "event_id",
+            "channel",
+            name="uq_notifications_event_id_channel",
+        ),
         CheckConstraint(
             "channel IN ('SMS', 'PUSH', 'EMAIL')",
             name="valid_notification_channel",
@@ -50,6 +56,7 @@ class NotificationModel(Base):
         nullable=True,
         index=True,
     )
+    event_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     channel: Mapped[str] = mapped_column(String(10), nullable=False)
     recipient: Mapped[str] = mapped_column(String(100), nullable=False)
     message_body: Mapped[str] = mapped_column(Text, nullable=False)
@@ -65,6 +72,7 @@ class NotificationModel(Base):
     sent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

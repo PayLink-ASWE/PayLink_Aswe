@@ -11,7 +11,11 @@ from app.modules.payments.models import (
     PaymentStateHistoryModel,
     RefundRequestModel,
 )
-from app.modules.reconciliation.models import SettlementRecordModel
+from app.modules.reconciliation.models import (
+    ReconciliationItemModel,
+    ReconciliationRunModel,
+    SettlementRecordModel,
+)
 from app.modules.wallet.models import LedgerEntryModel, WalletModel
 
 __all__ = [
@@ -25,6 +29,8 @@ __all__ = [
     "NotificationModel",
     "PaymentModel",
     "PaymentStateHistoryModel",
+    "ReconciliationItemModel",
+    "ReconciliationRunModel",
     "RefundRequestModel",
     "SettlementRecordModel",
     "UserModel",
