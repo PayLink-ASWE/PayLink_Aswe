@@ -27,6 +27,8 @@ EXPECTED_TABLES = {
     "notifications",
     "settlement_records",
     "audit_log",
+    "reconciliation_runs",
+    "reconciliation_items",
 }
 
 
@@ -41,9 +43,22 @@ def test_alembic_config_when_loaded_then_detects_initial_revision() -> None:
     script = ScriptDirectory.from_config(cfg)
     revisions = list(script.walk_revisions())
 
-    assert len(revisions) == 1
-    assert revisions[0].revision == "0001_initial_schema"
-    assert revisions[0].down_revision is None
+    assert len(script.get_heads()) == 1
+
+    known = {revision.revision for revision in revisions}
+    oldest = revisions[-1]
+    assert oldest.revision == "0001_initial_schema"
+    assert oldest.down_revision is None
+
+    for revision in revisions[:-1]:
+        down_revision = revision.down_revision
+        parents = (
+            down_revision
+            if isinstance(down_revision, tuple)
+            else (down_revision,)
+        )
+        assert parents
+        assert all(parent in known for parent in parents)
 
 
 def test_alembic_migration_when_upgraded_and_downgraded_on_sqlite_then_succeeds(

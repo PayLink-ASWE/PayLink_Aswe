@@ -23,10 +23,12 @@ EXPECTED_TABLES = {
     "notifications",
     "settlement_records",
     "audit_log",
+    "reconciliation_runs",
+    "reconciliation_items",
 }
 
 
-def test_orm_metadata_when_models_imported_then_all_14_tables_registered() -> None:
+def test_orm_metadata_when_models_imported_then_all_16_tables_registered() -> None:
     assert set(Base.metadata.tables.keys()) == EXPECTED_TABLES
 
 
@@ -55,6 +57,8 @@ def test_monetary_columns_when_inspected_then_use_numeric_12_2() -> None:
         ("fee_rules", "tier_below_fee"),
         ("fee_rules", "tier_above_fee"),
         ("settlement_records", "amount"),
+        ("reconciliation_items", "settlement_amount"),
+        ("reconciliation_items", "paylink_amount"),
     ]
     for table_name, col_name in monetary_columns:
         col = Base.metadata.tables[table_name].columns[col_name]

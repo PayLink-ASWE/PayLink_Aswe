@@ -1,6 +1,10 @@
+
 services:
   db:
     image: postgres:16-alpine
+    ports:
+    
+    - "5433:5432"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-paylink}
       POSTGRES_USER: ${POSTGRES_USER:-paylink}
