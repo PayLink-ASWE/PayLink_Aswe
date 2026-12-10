@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.catalog.models import BillerModel, BillerServiceModel
 from app.modules.fees.contracts import FeeRuleSpec, FeeStrategyType
 from app.modules.fees.models import FeeRuleModel
+from app.modules.fees.strategies import is_promotion_active
 
 
 @runtime_checkable
@@ -36,24 +37,11 @@ class SqlAlchemyFeeRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    @staticmethod
-    def _is_promo_active(model: FeeRuleModel, at: datetime) -> bool:
-        if not model.is_promotional:
-            return False
-        start = model.promo_start_date
-        end = model.promo_end_date
-        return (start is None or at >= start) and (end is None or at <= end)
-
     @classmethod
     def _to_rule_spec(cls, model: FeeRuleModel, *, quoted_at: datetime) -> FeeRuleSpec:
-        strategy = (
-            FeeStrategyType.PROMOTION
-            if cls._is_promo_active(model, quoted_at)
-            else FeeStrategyType(model.fee_type)
-        )
-        return FeeRuleSpec(
+        spec = FeeRuleSpec(
             rule_id=f"fee-rule-{model.id}",
-            strategy_type=strategy,
+            strategy_type=FeeStrategyType(model.fee_type),
             biller_id=model.biller_id,
             service_id=model.service_id,
             fixed_amount=(
@@ -85,6 +73,24 @@ class SqlAlchemyFeeRepository:
             promo_end_date=model.promo_end_date,
             status=model.status,
         )
+        if is_promotion_active(spec, quoted_at):
+            return FeeRuleSpec(
+                rule_id=spec.rule_id,
+                strategy_type=FeeStrategyType.PROMOTION,
+                biller_id=spec.biller_id,
+                service_id=spec.service_id,
+                fixed_amount=spec.fixed_amount,
+                percentage_rate=spec.percentage_rate,
+                min_fee=spec.min_fee,
+                tier_threshold=spec.tier_threshold,
+                tier_below_fee=spec.tier_below_fee,
+                tier_above_fee=spec.tier_above_fee,
+                is_promotional=spec.is_promotional,
+                promo_start_date=spec.promo_start_date,
+                promo_end_date=spec.promo_end_date,
+                status=spec.status,
+            )
+        return spec
 
     async def get_active_rule(
         self,

@@ -24,6 +24,26 @@ class ServiceInputValidationError(CatalogError, ValueError):
     """Raised when customer input fails the service's required_fields_spec."""
 
 
+class ServiceNotFoundError(BillerNotFoundError):
+    """Raised when a requested service_code does not exist under a biller."""
+
+
+class DuplicateBillerError(CatalogError, ValueError):
+    """Raised when attempting to create a biller with an existing biller_code."""
+
+
+class DuplicateServiceError(CatalogError, ValueError):
+    """Raised when attempting to create a service with an existing service_code."""
+
+
+class CatalogValidationError(CatalogError, ValueError):
+    """Raised when catalog configuration violates platform or domain constraints."""
+
+
+class CatalogAuthorizationError(CatalogError, PermissionError):
+    """Raised when a non-ADMIN actor attempts a catalog admin mutation."""
+
+
 @runtime_checkable
 class CatalogQueryPort(Protocol):
     """Read-only contract exposing catalog metadata to Inquiry and Payment modules."""

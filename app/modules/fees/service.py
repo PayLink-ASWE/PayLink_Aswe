@@ -1,5 +1,5 @@
 # Owner: P3 | fees service
-"""Fee quotation application service skeleton implementing FeePort."""
+"""Fee quotation application service implementing FeePort."""
 
 from __future__ import annotations
 
@@ -9,16 +9,18 @@ from app.modules.fees.contracts import (
     FeeQuoteRequest,
     FeeQuoteResult,
     FeeRuleNotFoundError,
+    FeeStrategyType,
 )
 from app.modules.fees.repository import FeeRepositoryProtocol
 from app.modules.fees.strategies import (
     FeeStrategyRegistry,
     build_default_strategy_registry,
+    is_promotion_active,
 )
 
 
 class FeeService(FeePort):
-    """Skeleton fee service delegating calculation to registered FeeStrategy instances."""
+    """Fee quotation service delegating calculation to registered FeeStrategy instances."""
 
     def __init__(
         self,
@@ -41,7 +43,11 @@ class FeeService(FeePort):
                 f"(category '{request.category}')."
             )
 
-        strategy = self._strategies.get(rule.strategy_type)
+        promo_active = is_promotion_active(rule, request.quoted_at)
+        effective_strategy_type = (
+            FeeStrategyType.PROMOTION if promo_active else rule.strategy_type
+        )
+        strategy = self._strategies.get(effective_strategy_type)
         bill_money = Money.from_value(request.bill_amount)
         fee_money = strategy.calculate(
             bill_money,
@@ -57,5 +63,5 @@ class FeeService(FeePort):
             currency=request.currency,
             applied_strategy=strategy.strategy_type,
             applied_rule_id=rule.rule_id,
-            is_promotional=rule.is_promotional,
+            is_promotional=promo_active,
         )

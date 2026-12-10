@@ -81,6 +81,10 @@ class FeeRuleNotFoundError(LookupError):
     """Raised when no active fee rule applies to the requested biller or category."""
 
 
+class FeeConfigurationError(ValueError):
+    """Raised when a fee rule configuration is incomplete or invalid."""
+
+
 @dataclass(frozen=True, slots=True)
 class FeeRuleSpec:
     """Domain DTO representing an active fee rule snapshot decoupled from ORM."""

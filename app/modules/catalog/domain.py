@@ -10,7 +10,10 @@ from datetime import datetime
 from decimal import Decimal
 
 from app.core.money import Money
-from app.modules.catalog.contracts import ServiceInputValidationError
+from app.modules.catalog.contracts import (
+    CatalogValidationError,
+    ServiceInputValidationError,
+)
 from app.modules.catalog.schemas import (
     BillerCatalogSummary,
     BillerProtocol,
@@ -21,13 +24,47 @@ from app.modules.catalog.schemas import (
     ServiceStatus,
 )
 
+PLATFORM_MIN_AMOUNT_EGP = Decimal("5.00")
+PLATFORM_MAX_AMOUNT_EGP = Decimal("10000.00")
+SUPPORTED_DB_CATEGORIES: frozenset[str] = frozenset(
+    {"ELECTRICITY", "WATER", "MOBILE", "INTERNET"}
+)
+
 
 def normalize_code(value: str) -> str:
     """Normalize biller or service codes to uppercase trimmed form."""
     cleaned = value.strip().upper()
     if not cleaned:
-        raise ValueError("Code must not be empty or whitespace.")
+        raise CatalogValidationError("Code must not be empty or whitespace.")
     return cleaned
+
+
+def validate_required_fields_spec(
+    specs: tuple[RequiredFieldSpec, ...] | list[RequiredFieldSpec],
+) -> tuple[RequiredFieldSpec, ...]:
+    """Validate uniqueness and regex compilation for required_fields_spec items."""
+    if not specs:
+        raise CatalogValidationError(
+            "required_fields_spec must contain at least one field definition."
+        )
+    seen_keys: set[str] = set()
+    validated: list[RequiredFieldSpec] = []
+    for spec in specs:
+        key = spec.field_key.strip()
+        if key in seen_keys:
+            raise CatalogValidationError(
+                f"Duplicate field_key {key!r} in required_fields_spec."
+            )
+        seen_keys.add(key)
+        if spec.regex_pattern is not None:
+            try:
+                re.compile(spec.regex_pattern)
+            except re.error as exc:
+                raise CatalogValidationError(
+                    f"Invalid regex_pattern for field {key!r}: {exc}"
+                ) from exc
+        validated.append(spec)
+    return tuple(validated)
 
 
 def parse_required_fields_spec(raw_spec: str) -> tuple[RequiredFieldSpec, ...]:
@@ -40,9 +77,36 @@ def parse_required_fields_spec(raw_spec: str) -> tuple[RequiredFieldSpec, ...]:
     return tuple(RequiredFieldSpec.model_validate(item) for item in decoded)
 
 
-def serialize_required_fields_spec(specs: tuple[RequiredFieldSpec, ...] | list[RequiredFieldSpec]) -> str:
+def serialize_required_fields_spec(
+    specs: tuple[RequiredFieldSpec, ...] | list[RequiredFieldSpec],
+) -> str:
     """Serialize required field specs to JSON text for persistence."""
     return json.dumps([spec.model_dump() for spec in specs])
+
+
+def build_money_bounds(
+    min_amount: Decimal,
+    max_amount: Decimal,
+    *,
+    platform_min: Decimal = PLATFORM_MIN_AMOUNT_EGP,
+    platform_max: Decimal = PLATFORM_MAX_AMOUNT_EGP,
+) -> tuple[Money, Money]:
+    """Validate and wrap Decimal amount bounds against Brief §2.6 limits."""
+    min_money = Money(Decimal(min_amount))
+    max_money = Money(Decimal(max_amount))
+    floor_money = Money(platform_min)
+    ceil_money = Money(platform_max)
+    if min_money < floor_money:
+        raise CatalogValidationError(
+            f"min_amount ({min_money.to_str()}) cannot be below platform minimum ({floor_money.to_str()} EGP)."
+        )
+    if max_money > ceil_money:
+        raise CatalogValidationError(
+            f"max_amount ({max_money.to_str()}) cannot exceed platform maximum ({ceil_money.to_str()} EGP)."
+        )
+    if min_money > max_money:
+        raise CatalogValidationError("min_amount must not exceed max_amount.")
+    return min_money, max_money
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,7 +146,7 @@ class BillerServiceEntity:
         customer_account_number: str,
         extra_fields: dict[str, str] | None = None,
     ) -> None:
-        """Perform basic input presence and regex checks against required_fields_spec."""
+        """Validate billing inputs against required_fields_spec and regex patterns."""
         if not customer_account_number or not customer_account_number.strip():
             raise ServiceInputValidationError(
                 "customer_account_number must not be empty or whitespace."
@@ -94,8 +158,10 @@ class BillerServiceEntity:
         for spec in self.required_fields_spec:
             value = provided.get(spec.field_key)
             if value is None or not str(value).strip():
-                if spec.field_key == "customer_account_number" or len(self.required_fields_spec) == 1:
-                    # Allow primary account/meter field to map directly from customer_account_number
+                if (
+                    spec.field_key == "customer_account_number"
+                    or len(self.required_fields_spec) == 1
+                ):
                     value = customer_account_number.strip()
                 elif spec.required:
                     raise ServiceInputValidationError(
@@ -153,12 +219,3 @@ class BillerEntity:
             biller=self.to_response(),
             services=services,
         )
-
-
-def build_money_bounds(min_amount: Decimal, max_amount: Decimal) -> tuple[Money, Money]:
-    """Validate and wrap Decimal amount bounds using shared Money helpers."""
-    min_money = Money(Decimal(min_amount))
-    max_money = Money(Decimal(max_amount))
-    if min_money > max_money:
-        raise ValueError("min_amount must not exceed max_amount.")
-    return min_money, max_money

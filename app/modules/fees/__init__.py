@@ -2,6 +2,7 @@
 """Fees module public exports."""
 
 from app.modules.fees.contracts import (
+    FeeConfigurationError,
     FeePort,
     FeeQuoteRequest,
     FeeQuoteResult,
@@ -15,10 +16,15 @@ from app.modules.fees.strategies import (
     FeeStrategy,
     FeeStrategyRegistry,
     FixedFeeStrategy,
+    PercentageFeeStrategy,
+    PromotionFeeStrategy,
+    TieredFeeStrategy,
     build_default_strategy_registry,
+    is_promotion_active,
 )
 
 __all__ = [
+    "FeeConfigurationError",
     "FeePort",
     "FeeQuoteRequest",
     "FeeQuoteResult",
@@ -30,6 +36,10 @@ __all__ = [
     "FeeStrategyRegistry",
     "FeeStrategyType",
     "FixedFeeStrategy",
+    "PercentageFeeStrategy",
+    "PromotionFeeStrategy",
     "SqlAlchemyFeeRepository",
+    "TieredFeeStrategy",
     "build_default_strategy_registry",
+    "is_promotion_active",
 ]
