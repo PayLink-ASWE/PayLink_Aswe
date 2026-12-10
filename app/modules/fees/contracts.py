@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
@@ -78,6 +79,26 @@ class FeeStrategyType(StrEnum):
 
 class FeeRuleNotFoundError(LookupError):
     """Raised when no active fee rule applies to the requested biller or category."""
+
+
+@dataclass(frozen=True, slots=True)
+class FeeRuleSpec:
+    """Domain DTO representing an active fee rule snapshot decoupled from ORM."""
+
+    rule_id: str
+    strategy_type: FeeStrategyType
+    biller_id: int | None = None
+    service_id: int | None = None
+    fixed_amount: Decimal | None = None
+    percentage_rate: Decimal | None = None
+    min_fee: Decimal | None = None
+    tier_threshold: Decimal | None = None
+    tier_below_fee: Decimal | None = None
+    tier_above_fee: Decimal | None = None
+    is_promotional: bool = False
+    promo_start_date: datetime | None = None
+    promo_end_date: datetime | None = None
+    status: str = "ACTIVE"
 
 
 class FeeQuoteRequest(BaseModel):
