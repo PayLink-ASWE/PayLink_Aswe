@@ -5,11 +5,14 @@ from __future__ import annotations
 
 import asyncio
 from decimal import Decimal
+from typing import Self
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.core.database import get_db_session
+from app.core.errors import register_exception_handlers
 from app.modules.audit.service import InMemoryAudit
 from app.modules.catalog import (
     BillerDisabledError,
@@ -480,16 +483,35 @@ def test_catalog_rejects_invalid_bounds_bad_regex_duplicates_unknown_and_non_adm
     asyncio.run(_run())
 
 
+class _NoopTransaction:
+    """Async no-op transaction context for router tests without a database."""
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, exc_type, exc, traceback) -> bool:
+        return False
+
+
+class _NoopSession:
+    """Session double exposing only the transaction boundary used by routers."""
+
+    def begin(self) -> _NoopTransaction:
+        return _NoopTransaction()
+
+
 def test_catalog_admin_and_query_routers() -> None:
     svc = CatalogService(_InMemoryCatalogRepo())
     app = FastAPI()
+    register_exception_handlers(app)
     app.include_router(router)
     app.include_router(admin_router)
     app.dependency_overrides[get_catalog_service] = lambda: svc
+    app.dependency_overrides[get_db_session] = lambda: _NoopSession()
 
     client = TestClient(app)
 
-    # Without admin override, fail closed with 403
+    # Without a bearer token, the real admin dependency fails closed with 401
     denied = client.post(
         "/api/v1/admin/billers",
         json={
@@ -500,7 +522,7 @@ def test_catalog_admin_and_query_routers() -> None:
             "reason": "No auth",
         },
     )
-    assert denied.status_code == 403
+    assert denied.status_code == 401
 
     app.dependency_overrides[require_admin_actor] = _admin
 

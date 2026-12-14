@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.catalog.models import BillerModel, BillerServiceModel
 from app.modules.fees.contracts import FeeRuleSpec, FeeStrategyType
 from app.modules.fees.models import FeeRuleModel
-from app.modules.fees.strategies import is_promotion_active
+from app.modules.fees.strategies import _ensure_utc, is_promotion_active
 
 
 @runtime_checkable
@@ -38,8 +38,8 @@ class SqlAlchemyFeeRepository:
         self._session = session
 
     @classmethod
-    def _to_rule_spec(cls, model: FeeRuleModel, *, quoted_at: datetime) -> FeeRuleSpec:
-        spec = FeeRuleSpec(
+    def _build_raw_rule_spec(cls, model: FeeRuleModel) -> FeeRuleSpec:
+        return FeeRuleSpec(
             rule_id=f"fee-rule-{model.id}",
             strategy_type=FeeStrategyType(model.fee_type),
             biller_id=model.biller_id,
@@ -73,6 +73,10 @@ class SqlAlchemyFeeRepository:
             promo_end_date=model.promo_end_date,
             status=model.status,
         )
+
+    @classmethod
+    def _to_rule_spec(cls, model: FeeRuleModel, *, quoted_at: datetime) -> FeeRuleSpec:
+        spec = cls._build_raw_rule_spec(model)
         if is_promotion_active(spec, quoted_at):
             return FeeRuleSpec(
                 rule_id=spec.rule_id,
@@ -92,6 +96,31 @@ class SqlAlchemyFeeRepository:
             )
         return spec
 
+    @classmethod
+    def _select_rule_for_scope(
+        cls,
+        candidates: list[FeeRuleModel],
+        *,
+        quoted_at: datetime,
+    ) -> FeeRuleSpec | None:
+        """Select the winning active rule within a single scope.
+
+        Active promotional rules inside their [promo_start_date, promo_end_date]
+        window take priority over standard rules at the same scope. Expired or
+        not-yet-started promotional rules are excluded so they never shadow valid
+        standard rules or lower-priority scopes.
+        """
+        standard_fallback: FeeRuleSpec | None = None
+        for candidate in candidates:
+            spec = cls._build_raw_rule_spec(candidate)
+            if candidate.is_promotional:
+                if is_promotion_active(spec, quoted_at):
+                    return cls._to_rule_spec(candidate, quoted_at=quoted_at)
+                continue
+            if standard_fallback is None:
+                standard_fallback = spec
+        return standard_fallback
+
     async def get_active_rule(
         self,
         *,
@@ -100,7 +129,9 @@ class SqlAlchemyFeeRepository:
         quoted_at: datetime | None = None,
     ) -> FeeRuleSpec | None:
         """Resolve biller/service IDs within P3 tables and return matching active FeeRule."""
-        eval_time = quoted_at or datetime.now(UTC)
+        eval_time = (
+            _ensure_utc(quoted_at) if quoted_at is not None else datetime.now(UTC)
+        )
         normalized_biller = biller_code.strip().upper()
         biller_stmt = select(BillerModel.id).where(
             BillerModel.biller_code == normalized_biller
@@ -120,20 +151,30 @@ class SqlAlchemyFeeRepository:
             .where(FeeRuleModel.status == "ACTIVE")
             .order_by(FeeRuleModel.id.desc())
         )
-        rules = (await self._session.execute(rules_stmt)).scalars().all()
+        rules = list((await self._session.execute(rules_stmt)).scalars().all())
 
-        # Precedence skeleton: service-specific -> biller-specific -> global default
-        for candidate in rules:
-            if service_id is not None and candidate.service_id == service_id:
-                return self._to_rule_spec(candidate, quoted_at=eval_time)
-        for candidate in rules:
-            if (
-                biller_id is not None
+        # Precedence: service-specific -> biller-specific -> global default
+        scoped_buckets: tuple[list[FeeRuleModel], ...] = (
+            [
+                candidate
+                for candidate in rules
+                if service_id is not None and candidate.service_id == service_id
+            ],
+            [
+                candidate
+                for candidate in rules
+                if biller_id is not None
                 and candidate.biller_id == biller_id
                 and candidate.service_id is None
-            ):
-                return self._to_rule_spec(candidate, quoted_at=eval_time)
-        for candidate in rules:
-            if candidate.biller_id is None and candidate.service_id is None:
-                return self._to_rule_spec(candidate, quoted_at=eval_time)
+            ],
+            [
+                candidate
+                for candidate in rules
+                if candidate.biller_id is None and candidate.service_id is None
+            ],
+        )
+        for bucket in scoped_buckets:
+            selected = self._select_rule_for_scope(bucket, quoted_at=eval_time)
+            if selected is not None:
+                return selected
         return None

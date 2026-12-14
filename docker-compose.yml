@@ -30,5 +30,23 @@ services:
       db:
         condition: service_healthy
 
+  electroco:
+    build: .
+    command: ["uvicorn", "app.modules.biller_integration.mocks.electroco.main:app", "--host", "0.0.0.0", "--port", "8001"]
+    ports:
+      - "8001:8001"
+    environment:
+      ELECTROCO_MOCK_DELAY_SECONDS: ${ELECTROCO_MOCK_DELAY_SECONDS:-0}
+      ELECTROCO_MOCK_MODE: ${ELECTROCO_MOCK_MODE:-success}
+
+  aquaco:
+    build: .
+    command: ["uvicorn", "app.modules.biller_integration.mocks.aquaco.main:app", "--host", "0.0.0.0", "--port", "8002"]
+    ports:
+      - "8002:8002"
+    environment:
+      AQUACO_MOCK_DELAY_SECONDS: ${AQUACO_MOCK_DELAY_SECONDS:-0}
+      AQUACO_MOCK_MODE: ${AQUACO_MOCK_MODE:-success}
+
 volumes:
   pgdata:
