@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 from decimal import Decimal
@@ -41,7 +42,12 @@ def _build_soap_envelope(body_xml: str) -> bytes:
 
 
 def _parse_xml_safely(raw_bytes: bytes) -> ET.Element:
-    text = raw_bytes.decode("utf-8", errors="strict")
+    try:
+        text = raw_bytes.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise BillerIntegrationError(
+            f"AquaCo returned non-UTF-8 XML payload: {exc}"
+        ) from exc
     upper = text.upper()
     if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
         raise BillerIntegrationError(
@@ -90,6 +96,7 @@ class AquaCoAdapter(BillerPort):
         if not base_url or not base_url.strip():
             raise ValueError("AquaCo base_url must not be empty.")
         self._owns_client = client is None
+        self._timeout_seconds = timeout_seconds
         self._client = client or create_async_http_client(
             base_url=base_url,
             timeout_seconds=timeout_seconds,
@@ -107,10 +114,13 @@ class AquaCoAdapter(BillerPort):
             await self._client.aclose()
 
     async def _post_soap(self, action: str, body_xml: str) -> httpx.Response:
-        return await self._client.post(
-            "/soap",
-            content=_build_soap_envelope(body_xml),
-            headers={"SOAPAction": action},
+        return await asyncio.wait_for(
+            self._client.post(
+                "/soap",
+                content=_build_soap_envelope(body_xml),
+                headers={"SOAPAction": action},
+            ),
+            timeout=self._timeout_seconds,
         )
 
     async def inquire(self, request: BillerInquiryRequest) -> BillerInquiryResult:
@@ -123,7 +133,7 @@ class AquaCoAdapter(BillerPort):
         )
         try:
             response = await self._post_soap("InquireBill", body_xml)
-        except httpx.TimeoutException as exc:
+        except (httpx.TimeoutException, TimeoutError) as exc:
             raise BillerIntegrationError("AquaCo SOAP inquiry timed out.") from exc
         except httpx.RequestError as exc:
             raise BillerIntegrationError(
@@ -194,7 +204,7 @@ class AquaCoAdapter(BillerPort):
         )
         try:
             response = await self._post_soap("PayBill", body_xml)
-        except httpx.TimeoutException:
+        except (httpx.TimeoutException, TimeoutError):
             return BillerPaymentResult(
                 outcome=BillerOutcome.UNKNOWN,
                 biller_code=self.biller_code,
@@ -230,7 +240,7 @@ class AquaCoAdapter(BillerPort):
         )
         try:
             response = await self._post_soap("QueryPaymentStatus", body_xml)
-        except httpx.TimeoutException:
+        except (httpx.TimeoutException, TimeoutError):
             return BillerPaymentResult(
                 outcome=BillerOutcome.UNKNOWN,
                 biller_code=self.biller_code,

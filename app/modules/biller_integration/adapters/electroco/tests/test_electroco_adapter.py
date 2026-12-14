@@ -20,6 +20,10 @@ from app.modules.biller_integration import (
 )
 from app.modules.biller_integration.adapters.electroco import ElectroCoAdapter
 from app.modules.biller_integration.mocks.electroco import app as electroco_mock_app
+from app.modules.biller_integration.mocks.electroco.main import (
+    configure_mock,
+    reset_mock,
+)
 
 
 def test_electroco_adapter_works_against_mock_service_and_factory() -> None:
@@ -191,5 +195,222 @@ def test_electroco_adapter_raises_on_inquiry_timeout() -> None:
                 )
         finally:
             await adapter.aclose()
+
+    asyncio.run(_run())
+
+
+@pytest.mark.parametrize("raw_flag", [False, "false", "False", "0", "no"])
+def test_electroco_inquire_parses_false_is_payable_without_requiring_bill_amount(
+    raw_flag: object,
+) -> None:
+    def _handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "biller_code": "ELECTROCO",
+                "service_code": "POSTPAID_ELECTRICITY",
+                "customer_account_number": "1234567890",
+                "is_payable": raw_flag,
+                "reason": "Account inactive",
+            },
+        )
+
+    adapter = ElectroCoAdapter(
+        base_url="http://electroco.test",
+        transport=httpx.MockTransport(_handler),
+    )
+
+    async def _run() -> None:
+        try:
+            inq = await adapter.inquire(
+                BillerInquiryRequest(
+                    biller_code="ELECTROCO",
+                    service_code="POSTPAID_ELECTRICITY",
+                    customer_account_number="1234567890",
+                )
+            )
+            assert inq.is_payable is False
+            assert inq.bill_amount == Decimal("0.00")
+            assert inq.reason == "Account inactive"
+        finally:
+            await adapter.aclose()
+
+    asyncio.run(_run())
+
+
+def test_electroco_inquire_parses_true_string_and_rejects_invalid_is_payable() -> None:
+    def _handler(request: httpx.Request) -> httpx.Response:
+        body = request.content.decode("utf-8")
+        if "INVALID_FLAG" in body:
+            return httpx.Response(
+                200,
+                json={"bill_amount": "100.00", "is_payable": "maybe"},
+            )
+        return httpx.Response(
+            200,
+            json={"bill_amount": "150.00", "is_payable": "true"},
+        )
+
+    adapter = ElectroCoAdapter(
+        base_url="http://electroco.test",
+        transport=httpx.MockTransport(_handler),
+    )
+
+    async def _run() -> None:
+        try:
+            ok = await adapter.inquire(
+                BillerInquiryRequest(
+                    biller_code="ELECTROCO",
+                    service_code="POSTPAID_ELECTRICITY",
+                    customer_account_number="1234567890",
+                )
+            )
+            assert ok.is_payable is True
+            assert ok.bill_amount == Decimal("150.00")
+
+            with pytest.raises(BillerIntegrationError):
+                await adapter.inquire(
+                    BillerInquiryRequest(
+                        biller_code="ELECTROCO",
+                        service_code="POSTPAID_ELECTRICITY",
+                        customer_account_number="INVALID_FLAG",
+                    )
+                )
+        finally:
+            await adapter.aclose()
+
+    asyncio.run(_run())
+
+
+def test_electroco_mock_supports_refusal_http_500_delay_and_timeout() -> None:
+    transport = httpx.ASGITransport(app=electroco_mock_app)
+
+    async def _run() -> None:
+        try:
+            # 1. Configurable refusal scenario against the mock service
+            configure_mock(
+                mode="refused",
+                error_code="METER_BLOCKED",
+                reason="Meter suspended by utility",
+            )
+            adapter = ElectroCoAdapter(
+                base_url="http://electroco.mock",
+                transport=transport,
+                timeout_seconds=1.0,
+            )
+            try:
+                inq = await adapter.inquire(
+                    BillerInquiryRequest(
+                        biller_code="ELECTROCO",
+                        service_code="POSTPAID_ELECTRICITY",
+                        customer_account_number="1234567890",
+                    )
+                )
+                assert inq.is_payable is False
+                assert inq.bill_amount == Decimal("0.00")
+                assert inq.reason == "Meter suspended by utility"
+
+                pay_res = await adapter.pay(
+                    BillerPaymentRequest(
+                        payment_reference="PAY-ELC-REF",
+                        biller_code="ELECTROCO",
+                        service_code="POSTPAID_ELECTRICITY",
+                        customer_account_number="1234567890",
+                        bill_amount=Decimal("100.00"),
+                        idempotency_key="idem-ref",
+                    )
+                )
+                assert pay_res.outcome is BillerOutcome.FAILED
+                assert pay_res.error_code == "METER_BLOCKED"
+                assert pay_res.reason == "Meter suspended by utility"
+            finally:
+                await adapter.aclose()
+
+            # 2. Configurable HTTP 500 error scenario
+            configure_mock(mode="error", error_status_code=500, reason="Upstream crash")
+            adapter = ElectroCoAdapter(
+                base_url="http://electroco.mock",
+                transport=transport,
+                timeout_seconds=1.0,
+            )
+            try:
+                with pytest.raises(BillerIntegrationError):
+                    await adapter.inquire(
+                        BillerInquiryRequest(
+                            biller_code="ELECTROCO",
+                            service_code="POSTPAID_ELECTRICITY",
+                            customer_account_number="1234567890",
+                        )
+                    )
+                err_pay = await adapter.pay(
+                    BillerPaymentRequest(
+                        payment_reference="PAY-ELC-500",
+                        biller_code="ELECTROCO",
+                        service_code="POSTPAID_ELECTRICITY",
+                        customer_account_number="1234567890",
+                        bill_amount=Decimal("100.00"),
+                        idempotency_key="idem-500",
+                    )
+                )
+                assert err_pay.outcome is BillerOutcome.UNKNOWN
+                assert err_pay.error_code == "HTTP_500"
+            finally:
+                await adapter.aclose()
+
+            # 3. Configurable delay shorter than timeout -> succeeds
+            configure_mock(mode="success", delay_seconds=0.05)
+            fast_adapter = ElectroCoAdapter(
+                base_url="http://electroco.mock",
+                transport=transport,
+                timeout_seconds=1.0,
+            )
+            try:
+                ok_pay = await fast_adapter.pay(
+                    BillerPaymentRequest(
+                        payment_reference="PAY-ELC-DELAY-OK",
+                        biller_code="ELECTROCO",
+                        service_code="POSTPAID_ELECTRICITY",
+                        customer_account_number="1234567890",
+                        bill_amount=Decimal("250.00"),
+                        idempotency_key="idem-delay-ok",
+                    )
+                )
+                assert ok_pay.outcome is BillerOutcome.COMPLETED
+            finally:
+                await fast_adapter.aclose()
+
+            # 4. Response delay longer than adapter timeout_seconds -> timeout handling
+            configure_mock(mode="success", delay_seconds=0.30)
+            slow_timeout_adapter = ElectroCoAdapter(
+                base_url="http://electroco.mock",
+                transport=transport,
+                timeout_seconds=0.05,
+            )
+            try:
+                timed_out = await slow_timeout_adapter.pay(
+                    BillerPaymentRequest(
+                        payment_reference="PAY-ELC-TIMEOUT",
+                        biller_code="ELECTROCO",
+                        service_code="POSTPAID_ELECTRICITY",
+                        customer_account_number="1234567890",
+                        bill_amount=Decimal("250.00"),
+                        idempotency_key="idem-delay-to",
+                    )
+                )
+                assert timed_out.outcome is BillerOutcome.UNKNOWN
+                assert timed_out.error_code == "TIMEOUT"
+
+                with pytest.raises(BillerIntegrationError):
+                    await slow_timeout_adapter.inquire(
+                        BillerInquiryRequest(
+                            biller_code="ELECTROCO",
+                            service_code="POSTPAID_ELECTRICITY",
+                            customer_account_number="1234567890",
+                        )
+                    )
+            finally:
+                await slow_timeout_adapter.aclose()
+        finally:
+            reset_mock()
 
     asyncio.run(_run())
