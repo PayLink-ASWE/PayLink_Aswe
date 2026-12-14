@@ -297,7 +297,9 @@ TopUpNet Webhook ──▶ [P3: callbacks_router + TopUpNetAdapter]
 ```
 
 - **P3 never imports or calls `PaymentService` internals or mutates `Payment` states directly.**
-- **Missing Specification Notice:** The Student Brief, SRS, and design docs do not define TopUpNet's exact HTTP signature header name, signing algorithm (e.g., HMAC-SHA256 vs static secret header), shared key config name, or raw JSON callback schema. These remain uninvented and are recorded in Section 9 (Open Questions).
+- **Durable Deduplication (`0004_biller_callback_events`):** Implemented via `CallbackEventModel` (`biller_callback_events`, `UNIQUE(biller_code, event_id)`) and `SqlAlchemyCallbackDeduplicator` (`TransactionalCallbackDeduplicationPort`), mounted on `app.main` and wired to `PaymentResultPort` (`PaymentService.apply_provider_result`) and `AuditPort`.
+- **Missing Specification Notice:** The Student Brief, SRS, and design docs do not define TopUpNet's exact HTTP signature header name, signing algorithm (e.g., HMAC-SHA256 vs static secret header), shared key config name, or raw JSON callback schema. Therefore `UnconfiguredCallbackVerifier` remains fail-closed (`HTTP 401`) until the official specification is supplied (recorded in Section 9).
+- **ElectroCo v2 Blocked Notice (`T-27`):** `app/modules/biller_integration/adapters/electroco/v2.py` provides contract-independent piasters conversion (`egp_to_piasters` / `piasters_to_egp` via `Money`), `ElectroCoRequestSigner` (`UnconfiguredElectroCoSigner`), and `build_electroco_adapter`. The live v2 adapter remains blocked pending the official ElectroCo v2 API contract.
 
 ---
 

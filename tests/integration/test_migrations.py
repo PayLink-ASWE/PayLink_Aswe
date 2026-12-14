@@ -29,6 +29,7 @@ EXPECTED_TABLES = {
     "audit_log",
     "reconciliation_runs",
     "reconciliation_items",
+    "biller_callback_events",
 }
 
 

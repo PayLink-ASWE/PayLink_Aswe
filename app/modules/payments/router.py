@@ -60,15 +60,15 @@ def get_biller_adapter_factory() -> BillerAdapterFactory:
     return BillerAdapterFactory(
         adapters=(
             ElectroCoAdapter(
-                base_url="http://electroco:8001",
+                base_url=settings.electroco_base_url,
                 timeout_seconds=timeout,
             ),
             AquaCoAdapter(
-                base_url="http://aquaco:8002",
+                base_url=settings.aquaco_base_url,
                 timeout_seconds=timeout,
             ),
             TopUpNetAdapter(
-                base_url="http://topupnet:8003",
+                base_url=settings.topupnet_base_url,
                 timeout_seconds=timeout,
             ),
         )

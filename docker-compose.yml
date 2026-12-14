@@ -26,6 +26,9 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-paylink}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-paylink}
       POSTGRES_HOST: db
+      ELECTROCO_BASE_URL: ${ELECTROCO_BASE_URL:-http://electroco:8001}
+      AQUACO_BASE_URL: ${AQUACO_BASE_URL:-http://aquaco:8002}
+      TOPUPNET_BASE_URL: ${TOPUPNET_BASE_URL:-http://topupnet:8003}
     depends_on:
       db:
         condition: service_healthy
@@ -47,6 +50,12 @@ services:
     environment:
       AQUACO_MOCK_DELAY_SECONDS: ${AQUACO_MOCK_DELAY_SECONDS:-0}
       AQUACO_MOCK_MODE: ${AQUACO_MOCK_MODE:-success}
+
+  topupnet:
+    build: .
+    command: ["uvicorn", "app.modules.biller_integration.mocks.topupnet.main:app", "--host", "0.0.0.0", "--port", "8003"]
+    ports:
+      - "8003:8003"
 
 volumes:
   pgdata:

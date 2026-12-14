@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from app.modules.accounts.models import AgentModel, CustomerModel, UserModel
 from app.modules.audit.models import AuditLogModel
+from app.modules.biller_integration.models import CallbackEventModel
 from app.modules.catalog.models import BillerModel, BillerServiceModel
 from app.modules.fees.models import FeeRuleModel
 from app.modules.notifications.models import NotificationModel
@@ -23,6 +24,7 @@ __all__ = [
     "AuditLogModel",
     "BillerModel",
     "BillerServiceModel",
+    "CallbackEventModel",
     "CustomerModel",
     "FeeRuleModel",
     "LedgerEntryModel",
