@@ -59,6 +59,24 @@ class Settings(BaseSettings):
     velocity_block_minutes: int = Field(default=10, alias="VELOCITY_BLOCK_MINUTES")
     biller_timeout_seconds: int = Field(default=10, alias="BILLER_TIMEOUT_SECONDS")
 
+    # External biller integration endpoints & version/secret configuration (P3)
+    electroco_base_url: str = Field(
+        default="http://electroco:8001", alias="ELECTROCO_BASE_URL"
+    )
+    aquaco_base_url: str = Field(
+        default="http://aquaco:8002", alias="AQUACO_BASE_URL"
+    )
+    topupnet_base_url: str = Field(
+        default="http://topupnet:8003", alias="TOPUPNET_BASE_URL"
+    )
+    topupnet_callback_secret: SecretStr | None = Field(
+        default=None, alias="TOPUPNET_CALLBACK_SECRET"
+    )
+    electroco_api_version: str = Field(default="v1", alias="ELECTROCO_API_VERSION")
+    electroco_v2_signing_secret: SecretStr | None = Field(
+        default=None, alias="ELECTROCO_V2_SIGNING_SECRET"
+    )
+
     @model_validator(mode="after")
     def validate_business_and_db_bounds(self) -> Settings:
         if not (1 <= self.postgres_port <= 65535):

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Mapping
 from decimal import Decimal
@@ -72,6 +73,7 @@ class TopUpNetAdapter(BillerPort):
         if not base_url or not base_url.strip():
             raise ValueError("TopUpNet base_url must not be empty.")
         self._owns_client = client is None
+        self._timeout_seconds = timeout_seconds
         headers: dict[str, str] = {"Accept": "application/json"}
         if api_key and api_key.strip():
             headers["Authorization"] = f"Bearer {api_key.strip()}"
@@ -115,8 +117,11 @@ class TopUpNetAdapter(BillerPort):
         if request.extra_fields:
             body["extra_fields"] = request.extra_fields
         try:
-            response = await self._client.post("/inquire", json=body)
-        except httpx.TimeoutException as exc:
+            response = await asyncio.wait_for(
+                self._client.post("/inquire", json=body),
+                timeout=self._timeout_seconds,
+            )
+        except (httpx.TimeoutException, TimeoutError) as exc:
             raise BillerIntegrationError("TopUpNet inquiry timed out.") from exc
         except httpx.RequestError as exc:
             raise BillerIntegrationError(
@@ -182,12 +187,15 @@ class TopUpNetAdapter(BillerPort):
             payload["callback_url"] = request.callback_url
 
         try:
-            response = await self._client.post(
-                "/pay",
-                json=payload,
-                headers={"Idempotency-Key": request.idempotency_key},
+            response = await asyncio.wait_for(
+                self._client.post(
+                    "/pay",
+                    json=payload,
+                    headers={"Idempotency-Key": request.idempotency_key},
+                ),
+                timeout=self._timeout_seconds,
             )
-        except httpx.TimeoutException:
+        except (httpx.TimeoutException, TimeoutError):
             return BillerPaymentResult(
                 outcome=BillerOutcome.UNKNOWN,
                 biller_code=self.biller_code,
@@ -217,8 +225,11 @@ class TopUpNetAdapter(BillerPort):
     ) -> BillerPaymentResult:
         """Query TopUpNet GET /payments/{payment_reference} for pending/Unknown payments."""
         try:
-            response = await self._client.get(f"/payments/{payment_reference}")
-        except httpx.TimeoutException:
+            response = await asyncio.wait_for(
+                self._client.get(f"/payments/{payment_reference}"),
+                timeout=self._timeout_seconds,
+            )
+        except (httpx.TimeoutException, TimeoutError):
             return BillerPaymentResult(
                 outcome=BillerOutcome.UNKNOWN,
                 biller_code=self.biller_code,
@@ -365,19 +376,26 @@ class TopUpNetAdapter(BillerPort):
                 "TopUpNet callback payload must be a JSON object."
             )
 
-        event_id = str(payload.get("event_id") or "").strip()
-        if not event_id:
+        raw_event_id = payload.get("event_id")
+        if not isinstance(raw_event_id, str) or not raw_event_id.strip():
             raise CallbackValidationError(
-                "TopUpNet callback payload missing non-empty event_id."
+                "TopUpNet callback payload missing non-empty event_id string."
             )
+        event_id = raw_event_id.strip()
 
-        payment_reference = str(payload.get("payment_reference") or "").strip()
-        if not payment_reference:
+        raw_payment_ref = payload.get("payment_reference")
+        if not isinstance(raw_payment_ref, str) or not raw_payment_ref.strip():
             raise CallbackValidationError(
-                "TopUpNet callback payload missing non-empty payment_reference."
+                "TopUpNet callback payload missing non-empty payment_reference string."
             )
+        payment_reference = raw_payment_ref.strip()
 
-        raw_status = str(payload.get("status") or "").strip().lower()
+        raw_status_obj = payload.get("status")
+        if not isinstance(raw_status_obj, str) or not raw_status_obj.strip():
+            raise CallbackValidationError(
+                "TopUpNet callback payload missing valid status string."
+            )
+        raw_status = raw_status_obj.strip().lower()
         if raw_status in {"success", "completed"}:
             outcome = BillerOutcome.COMPLETED
         elif raw_status in {"failed", "rejected", "refused"}:
@@ -396,25 +414,29 @@ class TopUpNetAdapter(BillerPort):
                     f"Invalid TopUpNet callback amount: {exc}"
                 ) from exc
 
-        error_code = (
-            str(payload["error_code"]).strip()
-            if payload.get("error_code") is not None
-            else None
-        )
-        reason = (
-            str(payload["reason"]).strip()
-            if payload.get("reason") is not None
-            else None
-        )
+        raw_error_code = payload.get("error_code")
+        if raw_error_code is not None and not isinstance(raw_error_code, str):
+            raise CallbackValidationError(
+                "TopUpNet callback error_code must be a string if provided."
+            )
+        error_code = raw_error_code.strip() if raw_error_code else None
+
+        raw_reason = payload.get("reason")
+        if raw_reason is not None and not isinstance(raw_reason, str):
+            raise CallbackValidationError(
+                "TopUpNet callback reason must be a string if provided."
+            )
+        reason = raw_reason.strip() if raw_reason else None
         if outcome is BillerOutcome.FAILED and not (reason or error_code):
             error_code = "BILLER_FAILED"
             reason = "TopUpNet reported failed status."
 
-        provider_reference = (
-            str(payload["provider_reference"]).strip()
-            if payload.get("provider_reference") is not None
-            else None
-        )
+        raw_provider_ref = payload.get("provider_reference")
+        if raw_provider_ref is not None and not isinstance(raw_provider_ref, str):
+            raise CallbackValidationError(
+                "TopUpNet callback provider_reference must be a string if provided."
+            )
+        provider_reference = raw_provider_ref.strip() if raw_provider_ref else None
 
         result = BillerPaymentResult(
             outcome=outcome,
