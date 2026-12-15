@@ -168,6 +168,9 @@ class AccountsService:
         self,
         customer_id: int,
         national_id: str,
+        *,
+        actor_id: int | None = None,
+        actor_role: str | None = None,
     ) -> CustomerProfile:
         cleaned_nid = validate_national_id(national_id)
         current = await self._repo.get_customer(customer_id)
@@ -186,8 +189,8 @@ class AccountsService:
             action="CUSTOMER_VERIFIED",
             entity_id=str(customer_id),
             details=f"Upgraded to VERIFIED limit={self._verified_daily_limit}",
-            actor_id=customer_id,
-            actor_role="CUSTOMER",
+            actor_id=actor_id if actor_id is not None else customer_id,
+            actor_role=actor_role or "CUSTOMER",
         )
         return verified
 
