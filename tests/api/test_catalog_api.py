@@ -138,6 +138,39 @@ def test_admin_create_commits_and_records_audit_event(catalog_client) -> None:
     assert session.rolled_back is False
 
 
+def test_admin_create_rejects_unsupported_category_with_400(catalog_client) -> None:
+    client, audit, session = catalog_client
+    payload = {**_CREATE_BILLER_PAYLOAD, "category": "TELECOM"}
+
+    response = client.post(
+        "/api/v1/admin/billers",
+        json=payload,
+        headers=_auth_headers("ADMIN", user_id=7),
+    )
+
+    assert response.status_code == 400
+    assert "Unsupported biller category" in response.text
+    assert audit.list_by_entity("biller", "TESTCO") == []
+    assert session.committed is False
+    assert session.rolled_back is True
+
+
+def test_admin_create_duplicate_biller_returns_409(catalog_client) -> None:
+    client, audit, _ = catalog_client
+    headers = _auth_headers("ADMIN", user_id=7)
+
+    first = client.post("/api/v1/admin/billers", json=_CREATE_BILLER_PAYLOAD, headers=headers)
+    assert first.status_code == 201
+
+    duplicate = client.post(
+        "/api/v1/admin/billers", json=_CREATE_BILLER_PAYLOAD, headers=headers
+    )
+
+    assert duplicate.status_code == 409
+    assert "already exists" in duplicate.text
+    assert len(audit.list_by_entity("biller", "TESTCO")) == 1
+
+
 def test_existing_accounts_wallet_and_payment_routes_remain_registered(
     catalog_client,
 ) -> None:

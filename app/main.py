@@ -14,6 +14,7 @@ from app.modules.accounts.repository import SqlAlchemyAccountsRepository
 from app.modules.accounts.router import router as accounts_router
 from app.modules.accounts.service import AccountsService
 from app.modules.biller_integration.callbacks_router import router as callbacks_router
+from app.modules.catalog.inquiry_router import router as catalog_inquiry_router
 from app.modules.catalog.router import admin_router as catalog_admin_router
 from app.modules.catalog.router import router as catalog_router
 from app.modules.notifications.consumer import NotificationConsumer
@@ -88,6 +89,7 @@ app.include_router(accounts_router)
 app.include_router(wallet_router)
 app.include_router(payments_router)
 app.include_router(catalog_router)
+app.include_router(catalog_inquiry_router)
 app.include_router(catalog_admin_router)
 app.include_router(support_router)
 app.include_router(callbacks_router)

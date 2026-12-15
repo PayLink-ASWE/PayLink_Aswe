@@ -14,6 +14,7 @@ from sqlalchemy.orm import selectinload
 from app.core.money import Money
 from app.modules.catalog.contracts import (
     BillerNotFoundError,
+    CatalogValidationError,
     DuplicateBillerError,
     DuplicateServiceError,
     ServiceNotFoundError,
@@ -32,6 +33,23 @@ from app.modules.catalog.schemas import (
     RequiredFieldSpec,
     ServiceStatus,
 )
+
+_UNIQUE_SQLSTATE = "23505"
+
+
+def _is_unique_violation(error: IntegrityError) -> bool:
+    """Return True only when the database rejected a duplicate unique key."""
+    original = error.orig
+    if getattr(original, "sqlstate", None) == _UNIQUE_SQLSTATE:
+        return True
+    if getattr(original, "pgcode", None) == _UNIQUE_SQLSTATE:
+        return True
+    if getattr(original, "code", None) == _UNIQUE_SQLSTATE:
+        return True
+    if "uniqueviolation" in type(original).__name__.lower():
+        return True
+    message = str(original).lower()
+    return "unique constraint" in message or "duplicate key value" in message
 
 
 @runtime_checkable
@@ -249,8 +267,12 @@ class SqlAlchemyCatalogRepository:
             await self._session.flush()
         except IntegrityError as exc:
             await self._session.rollback()
-            raise DuplicateBillerError(
-                f"Biller {model.biller_code!r} already exists."
+            if _is_unique_violation(exc):
+                raise DuplicateBillerError(
+                    f"Biller {model.biller_code!r} already exists."
+                ) from exc
+            raise CatalogValidationError(
+                f"Biller {model.biller_code!r} violates a database constraint."
             ) from exc
         await self._session.refresh(model, attribute_names=["services"])
         return self._to_biller_entity(model)
@@ -276,7 +298,17 @@ class SqlAlchemyCatalogRepository:
             model.protocol = protocol.value
         if status is not None:
             model.status = status.value
-        await self._session.flush()
+        try:
+            await self._session.flush()
+        except IntegrityError as exc:
+            await self._session.rollback()
+            if _is_unique_violation(exc):
+                raise DuplicateBillerError(
+                    f"Biller {model.biller_code!r} already exists."
+                ) from exc
+            raise CatalogValidationError(
+                f"Biller {model.biller_code!r} update violates a database constraint."
+            ) from exc
         await self._session.refresh(model, attribute_names=["services"])
         return self._to_biller_entity(model)
 
@@ -309,8 +341,13 @@ class SqlAlchemyCatalogRepository:
             await self._session.flush()
         except IntegrityError as exc:
             await self._session.rollback()
-            raise DuplicateServiceError(
-                f"Service {model.service_code!r} already exists for biller {biller.biller_code!r}."
+            if _is_unique_violation(exc):
+                raise DuplicateServiceError(
+                    f"Service {model.service_code!r} already exists for biller {biller.biller_code!r}."
+                ) from exc
+            raise CatalogValidationError(
+                f"Service {model.service_code!r} for biller {biller.biller_code!r} "
+                "violates a database constraint."
             ) from exc
         await self._session.refresh(model)
         return self._to_service_entity(biller.biller_code, model)
@@ -352,6 +389,18 @@ class SqlAlchemyCatalogRepository:
             )
         if status is not None:
             model.status = status.value
-        await self._session.flush()
+        try:
+            await self._session.flush()
+        except IntegrityError as exc:
+            await self._session.rollback()
+            if _is_unique_violation(exc):
+                raise DuplicateServiceError(
+                    f"Service {normalized_svc!r} already exists for biller "
+                    f"{biller.biller_code!r}."
+                ) from exc
+            raise CatalogValidationError(
+                f"Service {normalized_svc!r} for biller {biller.biller_code!r} "
+                "update violates a database constraint."
+            ) from exc
         await self._session.refresh(model)
         return self._to_service_entity(biller.biller_code, model)
