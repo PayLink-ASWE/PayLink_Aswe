@@ -20,6 +20,7 @@ from app.modules.catalog.domain import (
     PLATFORM_MIN_AMOUNT_EGP,
     build_money_bounds,
     normalize_code,
+    validate_category,
     validate_required_fields_spec,
 )
 from app.modules.catalog.repository import (
@@ -188,7 +189,7 @@ class CatalogService(CatalogQueryPort):
         created = await self._admin_repo().create_biller(
             biller_code=normalize_code(request.biller_code),
             name=request.name.strip(),
-            category=normalize_code(request.category),
+            category=validate_category(request.category),
             protocol=request.protocol,
             status=request.status,
         )
@@ -222,7 +223,11 @@ class CatalogService(CatalogQueryPort):
         updated = await self._admin_repo().update_biller(
             normalize_code(biller_code),
             name=request.name.strip() if request.name is not None else None,
-            category=normalize_code(request.category) if request.category is not None else None,
+            category=(
+                validate_category(request.category)
+                if request.category is not None
+                else None
+            ),
             protocol=request.protocol,
             status=request.status,
         )

@@ -39,6 +39,17 @@ def normalize_code(value: str) -> str:
     return cleaned
 
 
+def validate_category(category: str) -> str:
+    """Normalize a biller category and require one of the DB-supported values."""
+    normalized = normalize_code(category)
+    if normalized not in SUPPORTED_DB_CATEGORIES:
+        supported = ", ".join(sorted(SUPPORTED_DB_CATEGORIES))
+        raise CatalogValidationError(
+            f"Unsupported biller category {normalized!r}; expected one of: {supported}."
+        )
+    return normalized
+
+
 def validate_required_fields_spec(
     specs: tuple[RequiredFieldSpec, ...] | list[RequiredFieldSpec],
 ) -> tuple[RequiredFieldSpec, ...]:

@@ -483,6 +483,50 @@ def test_catalog_rejects_invalid_bounds_bad_regex_duplicates_unknown_and_non_adm
     asyncio.run(_run())
 
 
+def test_catalog_rejects_unsupported_category_before_persistence() -> None:
+    repo = _InMemoryCatalogRepo()
+    service = CatalogService(repo)
+
+    async def _run() -> None:
+        with pytest.raises(CatalogValidationError) as create_error:
+            await service.create_biller(
+                BillerCreateRequest(
+                    biller_code="TELCO",
+                    name="Unsupported Category",
+                    category="TELECOM",
+                    protocol=BillerProtocol.REST_JSON,
+                    reason="Invalid category",
+                ),
+                actor=_admin(),
+            )
+        assert "Unsupported biller category" in str(create_error.value)
+        assert await repo.list_billers() == []
+
+        await service.create_biller(
+            BillerCreateRequest(
+                biller_code="ELECTROCO",
+                name="ElectroCo",
+                category="ELECTRICITY",
+                protocol=BillerProtocol.REST_JSON,
+                reason="Valid onboarding",
+            ),
+            actor=_admin(),
+        )
+
+        with pytest.raises(CatalogValidationError):
+            await service.update_biller(
+                "ELECTROCO",
+                BillerUpdateRequest(category="GAS", reason="Invalid category update"),
+                actor=_admin(),
+            )
+
+        stored = await repo.get_biller_by_code("ELECTROCO")
+        assert stored is not None
+        assert stored.category == "ELECTRICITY"
+
+    asyncio.run(_run())
+
+
 class _NoopTransaction:
     """Async no-op transaction context for router tests without a database."""
 

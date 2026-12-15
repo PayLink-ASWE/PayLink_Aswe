@@ -7,20 +7,23 @@ import asyncio
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Self
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.database import get_db_session
 from app.core.money import Money
 from app.core.security import create_access_token
 from app.main import app
+from app.modules.audit.service import InMemoryAudit
 from app.modules.payments.contracts import (
     PaymentDetail,
     PaymentQueryPort,
     StateHistoryItem,
 )
 from app.modules.payments.states import PaymentStatus
-from app.modules.support.router import get_payment_query_port
+from app.modules.support.router import get_audit_port, get_payment_query_port
 
 
 class _InMemoryPaymentQueryStub:
@@ -108,14 +111,34 @@ def _auth_headers(role: str, user_id: int = 50) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+class _NoopTransaction:
+    """Async no-op transaction context for API tests without a database."""
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, exc_type, exc, traceback) -> bool:
+        return False
+
+
+class _NoopSession:
+    """Session double exposing only the transaction boundary used by the router."""
+
+    def begin(self) -> _NoopTransaction:
+        return _NoopTransaction()
+
+
 @pytest.fixture()
-def support_client() -> Iterator[TestClient]:
+def support_client() -> Iterator[tuple[TestClient, InMemoryAudit]]:
     detail = _sample_payment_detail()
     query_stub = _InMemoryPaymentQueryStub({detail.payment_reference: detail})
     assert isinstance(query_stub, PaymentQueryPort)
+    audit = InMemoryAudit()
     app.dependency_overrides[get_payment_query_port] = lambda: query_stub
+    app.dependency_overrides[get_audit_port] = lambda: audit
+    app.dependency_overrides[get_db_session] = lambda: _NoopSession()
     try:
-        yield TestClient(app)
+        yield TestClient(app), audit
     finally:
         app.dependency_overrides.clear()
 
@@ -126,9 +149,10 @@ def test_support_route_is_mounted_on_main_app() -> None:
 
 
 def test_support_user_receives_payment_details_and_full_state_history(
-    support_client: TestClient,
+    support_client: tuple[TestClient, InMemoryAudit],
 ) -> None:
-    response = support_client.get(
+    client, _ = support_client
+    response = client.get(
         "/api/v1/support/payments/PAY-20261214-0001",
         headers=_auth_headers("SUPPORT", user_id=50),
     )
@@ -150,24 +174,51 @@ def test_support_user_receives_payment_details_and_full_state_history(
     ]
 
 
-def test_support_unknown_reference_returns_404(support_client: TestClient) -> None:
-    response = support_client.get(
+def test_support_payment_lookup_is_audited(
+    support_client: tuple[TestClient, InMemoryAudit],
+) -> None:
+    client, audit = support_client
+
+    response = client.get(
+        "/api/v1/support/payments/PAY-20261214-0001",
+        headers=_auth_headers("SUPPORT", user_id=50),
+    )
+
+    assert response.status_code == 200
+    records = audit.list_by_entity("payment", "PAY-20261214-0001")
+    assert len(records) == 1
+    record = records[0]
+    assert record.actor_id == 50
+    assert record.actor_role == "SUPPORT"
+    assert record.action == "support.payment_viewed"
+    assert record.entity_name == "payment"
+    assert record.entity_id == "PAY-20261214-0001"
+    assert record.change_details
+
+
+def test_support_unknown_reference_returns_404(
+    support_client: tuple[TestClient, InMemoryAudit],
+) -> None:
+    client, audit = support_client
+    response = client.get(
         "/api/v1/support/payments/PAY-DOES-NOT-EXIST",
         headers=_auth_headers("SUPPORT", user_id=50),
     )
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "payment_not_found"
+    assert audit.list_by_entity("payment", "PAY-DOES-NOT-EXIST") == []
 
 
 def test_support_endpoint_rejects_unauthenticated_and_non_support_roles(
-    support_client: TestClient,
+    support_client: tuple[TestClient, InMemoryAudit],
 ) -> None:
-    unauth = support_client.get("/api/v1/support/payments/PAY-20261214-0001")
+    client, _ = support_client
+    unauth = client.get("/api/v1/support/payments/PAY-20261214-0001")
     assert unauth.status_code == 401
 
     for role in ("CUSTOMER", "AGENT", "ADMIN"):
-        res = support_client.get(
+        res = client.get(
             "/api/v1/support/payments/PAY-20261214-0001",
             headers=_auth_headers(role, user_id=10),
         )
@@ -198,6 +249,8 @@ def test_support_endpoint_integrates_with_real_payment_service_query_port() -> N
     )
 
     app.dependency_overrides[get_payment_query_port] = lambda: svc
+    app.dependency_overrides[get_audit_port] = lambda: InMemoryAudit()
+    app.dependency_overrides[get_db_session] = lambda: _NoopSession()
     try:
         client = TestClient(app)
         res = client.get(
