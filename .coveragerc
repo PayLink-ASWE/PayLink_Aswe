@@ -1,0 +1,28 @@
+[run]
+source = app
+
+[report]
+show_missing = True
+
+[domain]
+# Pure business-logic files enforced at >=70% combined coverage in CI.
+# Excludes routers, schemas, models, repositories, __init__ files, tests, and stubs.
+files =
+    app/core/money.py
+    app/core/event_bus.py
+    app/modules/accounts/domain.py
+    app/modules/wallet/domain.py
+    app/modules/wallet/ledger.py
+    app/modules/catalog/domain.py
+    app/modules/fees/strategies.py
+    app/modules/fraud/rules.py
+    app/modules/fraud/chain.py
+    app/modules/payments/domain.py
+    app/modules/payments/states.py
+    app/modules/payments/idempotency.py
+    app/modules/payments/retry.py
+    app/modules/notifications/retry.py
+    app/modules/reconciliation/importer.py
+    app/modules/reconciliation/matcher.py
+    app/modules/reconciliation/report.py
+    app/modules/audit/service.py
