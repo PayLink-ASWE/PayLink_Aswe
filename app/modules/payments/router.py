@@ -18,10 +18,8 @@ from app.modules.accounts.repository import SqlAlchemyAccountsRepository
 from app.modules.accounts.service import AccountsService
 from app.modules.audit.repository import AuditRepository
 from app.modules.audit.service import AuditService
-from app.modules.biller_integration.adapters.aquaco.adapter import AquaCoAdapter
-from app.modules.biller_integration.adapters.electroco.adapter import ElectroCoAdapter
-from app.modules.biller_integration.adapters.topupnet.adapter import TopUpNetAdapter
 from app.modules.biller_integration.factory import BillerAdapterFactory
+from app.modules.biller_integration.registry import build_biller_adapter_factory
 from app.modules.catalog.repository import SqlAlchemyCatalogRepository
 from app.modules.catalog.service import CatalogService
 from app.modules.fees.repository import SqlAlchemyFeeRepository
@@ -56,23 +54,7 @@ router = APIRouter(prefix="/api/v1/payments", tags=["Payments"])
 def get_biller_adapter_factory() -> BillerAdapterFactory:
     """Build default BillerAdapterFactory; override in app wiring or tests."""
     settings = get_settings()
-    timeout = float(settings.biller_timeout_seconds)
-    return BillerAdapterFactory(
-        adapters=(
-            ElectroCoAdapter(
-                base_url=settings.electroco_base_url,
-                timeout_seconds=timeout,
-            ),
-            AquaCoAdapter(
-                base_url=settings.aquaco_base_url,
-                timeout_seconds=timeout,
-            ),
-            TopUpNetAdapter(
-                base_url=settings.topupnet_base_url,
-                timeout_seconds=timeout,
-            ),
-        )
-    )
+    return build_biller_adapter_factory(settings)
 
 
 def get_event_bus() -> InProcessEventBus:

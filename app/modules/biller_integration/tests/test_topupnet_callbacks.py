@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import sys
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from decimal import Decimal
@@ -430,4 +429,24 @@ def test_concurrent_duplicate_callbacks_process_exactly_once() -> None:
 
 
 def test_p3_modules_have_no_dependency_on_payment_service_internals() -> None:
-    assert "app.modules.payments.service" not in sys.modules
+    """The P3 callback boundary depends on P2 contracts, not PaymentService internals.
+
+    This is a static source check so the result does not depend on which other
+    test modules happened to import ``app.modules.payments.service`` first.
+    """
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    forbidden = (
+        "from app.modules.payments.service import",
+        "import app.modules.payments.service",
+    )
+    for name in (
+        "callbacks_router.py",
+        "callback_deduplication.py",
+        "port.py",
+        "factory.py",
+    ):
+        source = (root / name).read_text(encoding="utf-8")
+        for marker in forbidden:
+            assert marker not in source, f"{name} must not import PaymentService internals"

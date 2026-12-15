@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     topupnet_callback_secret: SecretStr | None = Field(
         default=None, alias="TOPUPNET_CALLBACK_SECRET"
     )
+    testbiller_base_url: str | None = Field(
+        default=None, alias="TESTBILLER_BASE_URL"
+    )
     electroco_api_version: str = Field(default="v1", alias="ELECTROCO_API_VERSION")
     electroco_v2_signing_secret: SecretStr | None = Field(
         default=None, alias="ELECTROCO_V2_SIGNING_SECRET"
