@@ -1,0 +1,312 @@
+﻿PayLink docker compose smoke evidence
+Date: 2026-12-15
+Working directory: C:\Users\Dell\PayLink_Aswe
+
+Notes:
+- db host port uses ${POSTGRES_HOST_PORT:-5433}:5432; the previous default (5433) is preserved.
+- Dockerfile also installs requirements-dev.txt: runtime biller adapters import httpx,
+  which requirements.txt (out of scope for this task) does not declare. No dependency
+  declaration was added or edited.
+- No worker/broker containers were added; notification delivery is an in-process task.
+
+--- $ docker compose config  (exit 0) ---
+name: paylink_aswe
+services:
+  app:
+    build:
+      context: C:\Users\Dell\PayLink_Aswe
+      dockerfile: Dockerfile
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000
+    depends_on:
+      aquaco:
+        condition: service_healthy
+        required: true
+      db:
+        condition: service_healthy
+        required: true
+      electroco:
+        condition: service_healthy
+        required: true
+      topupnet:
+        condition: service_healthy
+        required: true
+    environment:
+      AQUACO_BASE_URL: http://aquaco:8002
+      ELECTROCO_BASE_URL: http://electroco:8001
+      POSTGRES_DB: paylink
+      POSTGRES_HOST: db
+      POSTGRES_PASSWORD: paylink
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: paylink
+      TOPUPNET_BASE_URL: http://topupnet:8003
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',
+          timeout=3).read()
+      timeout: 5s
+      interval: 5s
+      retries: 20
+      start_period: 10s
+    networks:
+      default: null
+    ports:
+      - mode: ingress
+        target: 8000
+        published: "8000"
+        protocol: tcp
+  aquaco:
+    build:
+      context: C:\Users\Dell\PayLink_Aswe
+      dockerfile: Dockerfile
+    command:
+      - uvicorn
+      - app.modules.biller_integration.mocks.aquaco.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8002"
+    environment:
+      AQUACO_MOCK_DELAY_SECONDS: "0"
+      AQUACO_MOCK_MODE: success
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health',
+          timeout=3).read()
+      timeout: 5s
+      interval: 5s
+      retries: 10
+    networks:
+      default: null
+    ports:
+      - mode: ingress
+        target: 8002
+        published: "8002"
+        protocol: tcp
+  db:
+    environment:
+      POSTGRES_DB: paylink
+      POSTGRES_PASSWORD: paylink
+      POSTGRES_USER: paylink
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U paylink -d paylink
+      timeout: 5s
+      interval: 5s
+      retries: 10
+    image: postgres:16-alpine
+    networks:
+      default: null
+    ports:
+      - mode: ingress
+        target: 5432
+        published: "5433"
+        protocol: tcp
+    volumes:
+      - type: volume
+        source: pgdata
+        target: /var/lib/postgresql/data
+        volume: {}
+  electroco:
+    build:
+      context: C:\Users\Dell\PayLink_Aswe
+      dockerfile: Dockerfile
+    command:
+      - uvicorn
+      - app.modules.biller_integration.mocks.electroco.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8001"
+    environment:
+      ELECTROCO_MOCK_DELAY_SECONDS: "0"
+      ELECTROCO_MOCK_MODE: success
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health',
+          timeout=3).read()
+      timeout: 5s
+      interval: 5s
+      retries: 10
+    networks:
+      default: null
+    ports:
+      - mode: ingress
+        target: 8001
+        published: "8001"
+        protocol: tcp
+  topupnet:
+    build:
+      context: C:\Users\Dell\PayLink_Aswe
+      dockerfile: Dockerfile
+    command:
+      - uvicorn
+      - app.modules.biller_integration.mocks.topupnet.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8003"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8003/health',
+          timeout=3).read()
+      timeout: 5s
+      interval: 5s
+      retries: 10
+    networks:
+      default: null
+    ports:
+      - mode: ingress
+        target: 8003
+        published: "8003"
+        protocol: tcp
+networks:
+  default:
+    name: paylink_aswe_default
+volumes:
+  pgdata:
+    name: paylink_aswe_pgdata
+
+--- $ docker compose up -d --build  (exit 0; final lines) ---
+ Container paylink_aswe-db-1 Running 
+ Container paylink_aswe-aquaco-1 Recreate 
+ Container paylink_aswe-electroco-1 Recreate 
+ Container paylink_aswe-topupnet-1 Recreate 
+ Container paylink_aswe-aquaco-1 Recreated 
+ Container paylink_aswe-topupnet-1 Recreated 
+ Container paylink_aswe-electroco-1 Recreated 
+ Container paylink_aswe-app-1 Recreate 
+ Container paylink_aswe-app-1 Recreated 
+ Container paylink_aswe-electroco-1 Starting 
+ Container paylink_aswe-aquaco-1 Starting 
+ Container paylink_aswe-topupnet-1 Starting 
+ Container paylink_aswe-topupnet-1 Started 
+ Container paylink_aswe-electroco-1 Started 
+ Container paylink_aswe-aquaco-1 Started 
+ Container paylink_aswe-aquaco-1 Waiting 
+ Container paylink_aswe-topupnet-1 Waiting 
+ Container paylink_aswe-db-1 Waiting 
+ Container paylink_aswe-electroco-1 Waiting 
+ Container paylink_aswe-db-1 Healthy 
+ Container paylink_aswe-aquaco-1 Healthy 
+ Container paylink_aswe-electroco-1 Healthy 
+ Container paylink_aswe-topupnet-1 Healthy 
+ Container paylink_aswe-app-1 Starting 
+ Container paylink_aswe-app-1 Started 
+
+--- app health wait: app-health=healthy ---
+
+--- $ docker compose ps ---
+NAME                       IMAGE                    COMMAND                  SERVICE     CREATED         STATUS                   PORTS
+paylink_aswe-app-1         paylink_aswe-app         "sh -c 'alembic upgrÔÇª"   app         6 minutes ago   Up 6 minutes (healthy)   0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp
+paylink_aswe-aquaco-1      paylink_aswe-aquaco      "uvicorn app.modulesÔÇª"   aquaco      7 minutes ago   Up 6 minutes (healthy)   0.0.0.0:8002->8002/tcp, [::]:8002->8002/tcp
+paylink_aswe-db-1          postgres:16-alpine       "docker-entrypoint.sÔÇª"   db          6 days ago      Up 19 hours (healthy)    0.0.0.0:5433->5432/tcp, [::]:5433->5432/tcp
+paylink_aswe-electroco-1   paylink_aswe-electroco   "uvicorn app.modulesÔÇª"   electroco   7 minutes ago   Up 6 minutes (healthy)   0.0.0.0:8001->8001/tcp, [::]:8001->8001/tcp
+paylink_aswe-topupnet-1    paylink_aswe-topupnet    "uvicorn app.modulesÔÇª"   topupnet    7 minutes ago   Up 6 minutes (healthy)   0.0.0.0:8003->8003/tcp, [::]:8003->8003/tcp
+
+--- HTTP checks from host (urllib) ---
+app 200 {"status":"ok"}
+electroco 200 {"status":"ok","biller":"ELECTROCO","protocol":"REST_JSON"}
+aquaco 200 {"status":"ok","biller":"AQUACO","protocol":"SOAP_XML"}
+topupnet 200 {"status":"ok","biller":"TOPUPNET","protocol":"REST_ASYNC"}
+
+--- $ docker compose logs app --tail=30  (migrations then uvicorn) ---
+app-1  | INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+app-1  | INFO  [alembic.runtime.migration] Will assume transactional DDL.
+app-1  | INFO:     Started server process [1]
+app-1  | INFO:     Waiting for application startup.
+app-1  | INFO:     Application startup complete.
+app-1  | INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+
+--- $ docker compose exec -T app alembic current ---
+0004_biller_callback_events (head)
+
+--- $ python -m pytest -q ---
+363 passed, 2 warnings in 191.62s (0:03:11)
+
+--- $ ruff check . ---
+All checks passed!
+
+--- $ docker compose down  (exit 0; without -v, pgdata volume preserved) ---
+ Container paylink_aswe-app-1 Stopped 
+ Container paylink_aswe-app-1 Removing 
+ Container paylink_aswe-app-1 Removed 
+ Container paylink_aswe-db-1 Stopping 
+ Container paylink_aswe-electroco-1 Stopping 
+ Container paylink_aswe-aquaco-1 Stopping 
+ Container paylink_aswe-topupnet-1 Stopping 
+ Container paylink_aswe-db-1 Stopped 
+ Container paylink_aswe-db-1 Removing 
+ Container paylink_aswe-db-1 Removed 
+ Container paylink_aswe-aquaco-1 Stopped 
+ Container paylink_aswe-aquaco-1 Removing 
+ Container paylink_aswe-topupnet-1 Stopped 
+ Container paylink_aswe-topupnet-1 Removing 
+ Container paylink_aswe-aquaco-1 Removed 
+ Container paylink_aswe-electroco-1 Stopped 
+ Container paylink_aswe-electroco-1 Removing 
+ Container paylink_aswe-topupnet-1 Removed 
+ Container paylink_aswe-electroco-1 Removed 
+ Network paylink_aswe_default Removing 
+ Network paylink_aswe_default Removed 
+
+--- $ docker compose ps --all after down ---
+NAME      IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS
+
+--- extra checks ---
+POSTGRES_HOST_PORT=5434 docker compose config | published ports: 8000, 8002, 5434, 8001, 8003
+--- $ docker volume ls | Select-String pgdata ---
+local     paylink_aswe_pgdata
+ 
+--- requirements fix (httpx moved into requirements.txt) ---
+requirements.txt change: added exactly one line, httpx==0.28.1 (same pin as requirements-dev.txt).
+Dockerfile: installs requirements.txt only; alembic.ini/migrations copy retained.
+requirements-dev.txt: unchanged; pip --dry-run with both files exited 0 (duplicate httpx pin does not conflict).
+CI read-only check: .github/workflows/ci.yml installs -r requirements.txt -r requirements-dev.txt.
+
+--- temp venv outside the repo ---
+pip install -r requirements.txt: exit 0; installed httpx-0.28.1
+python -c "import app.main": import app.main OK (exit 0)
+temporary venv deleted
+
+--- docker compose build --no-cache app ---
+build_exit=0
+Successfully installed ... httpx-0.28.1 ... (no requirements-dev.txt; pytest is still present because requirements.txt already had pytest==9.2.0 on its original line 8, which this task forbade changing)
+
+--- docker compose up -d / health / pip list ---
+health 200 {"status":"ok"}
+httpx             0.28.1
+pytest            9.2.0
+NOTE: verification item "pip list does NOT show pytest" could not be met under the explicit
+instruction to change only the single httpx line; pytest remains a pre-existing requirements.txt entry.
+
+--- full verification ---
+python -m pytest -q: 368 passed, 2 warnings in 220.84s (0:03:40)
+ruff check .: All checks passed!
+docker compose down (without -v): exit 0; pgdata volume preserved (local     paylink_aswe_pgdata)
+
+--- load-test manual smoke (10 req/s for 10 s, max-in-flight 100) ---
+scheduled=100 sent=100 skipped_due_to_cap=0
+2xx=0 4xx=0 5xx=0 timeouts=100 errors=0
+success_rate=0.00% achieved_rate=2.50 req/s
+latency_seconds p50=28.161525100003928 p95=30.15712450000865 p99=30.404188999993494 max=30.406134800010477
+WARNING: success rate below 100%; distinct error bodies: status=None class=empty n=10/100 body=None
+Evidence: docs/evidence/load-test-20261215T100041351721Z.json/.md (cap-limited first run)
+Evidence: docs/evidence/load-test-20261215T100418550382Z.json/.md (all 100 requests)
+App logs showed the documented known issue:
+sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called; can't call await_() here. Was IO attempted in an unexpected place?
