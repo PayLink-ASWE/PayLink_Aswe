@@ -49,8 +49,16 @@ jobs:
       - name: Run database migrations
         run: alembic upgrade head
 
+      - name: Check migration drift
+        run: alembic check
+
       - name: Test with coverage
         run: python -m pytest --cov=app --cov-report=term-missing
+
+      - name: Enforce domain logic coverage
+        run: |
+          DOMAIN_FILES=$(python -c "import configparser; c = configparser.ConfigParser(); c.read('.coveragerc'); print(','.join(c['domain']['files'].split()))")
+          coverage report --include="$DOMAIN_FILES" --fail-under=70
 
       - name: Build Docker image
         run: docker build -t paylink:ci .

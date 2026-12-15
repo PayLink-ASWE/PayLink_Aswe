@@ -128,6 +128,17 @@ class InProcessEventBus:
         """Register a handler for one exact event type."""
         self._handlers.setdefault(event_type, []).append(handler)
 
+    def unsubscribe(
+        self,
+        event_type: type[DomainEvent],
+        handler: Callable[[DomainEvent], None],
+    ) -> None:
+        """Remove a previously registered handler for one exact event type."""
+        handlers = self._handlers.get(event_type)
+        if not handlers:
+            return
+        self._handlers[event_type] = [h for h in handlers if h != handler]
+
     def publish(self, event: DomainEvent) -> None:
         """Publish synchronously to subscribed handlers in subscription order."""
         for handler in list(self._handlers.get(type(event), [])):
@@ -141,3 +152,20 @@ class InProcessEventBus:
                         error=str(exc),
                     )
                 )
+
+
+_shared_event_bus: InProcessEventBus | None = None
+
+
+def get_shared_event_bus() -> InProcessEventBus:
+    """Return the process-wide shared InProcessEventBus instance."""
+    global _shared_event_bus
+    if _shared_event_bus is None:
+        _shared_event_bus = InProcessEventBus()
+    return _shared_event_bus
+
+
+def reset_shared_event_bus() -> None:
+    """Reset the process-wide shared InProcessEventBus instance (for tests)."""
+    global _shared_event_bus
+    _shared_event_bus = None

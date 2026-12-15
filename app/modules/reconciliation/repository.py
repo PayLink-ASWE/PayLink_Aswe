@@ -48,6 +48,21 @@ def serialize_row_errors(errors: list[RowError]) -> str:
     )
 
 
+def deserialize_row_errors(payload: str | None) -> list[RowError]:
+    """Deserialize parser errors previously stored by ``serialize_row_errors``."""
+
+    if not payload:
+        return []
+    raw = json.loads(payload)
+    return [
+        RowError(
+            line_number=int(item["line_number"]),
+            reason=str(item["reason"]),
+        )
+        for item in raw
+    ]
+
+
 def _as_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=UTC)
