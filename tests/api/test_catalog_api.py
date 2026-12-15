@@ -147,7 +147,7 @@ def test_existing_accounts_wallet_and_payment_routes_remain_registered(
 
     # Missing required header/body/credentials proves each router is still mounted
     # without touching a database.
-    assert client.get("/wallet").status_code == 422
+    assert client.get("/wallet").status_code == 401
     assert client.post("/accounts/register", json={}).status_code == 422
     inquiry = client.post(
         "/api/v1/payments/inquiry",
