@@ -13,6 +13,7 @@ from app.core.database import (
     create_session_factory,
     dispose_engine,
 )
+from app.core.security import create_access_token
 from app.main import app
 
 
@@ -101,21 +102,60 @@ def test_accounts_and_wallet_api_end_to_end_on_postgresql() -> None:
             assert reg_body["verification_level"] == "BASIC"
             assert reg_body["daily_payment_limit"] == "5000.00"
 
-            # 3. POST /accounts/{id}/verify
+            # 2b. Unauthenticated / X-User-Id only requests are rejected (401)
+            code, _ = await _asgi_request(
+                "GET",
+                "/wallet",
+                headers={"X-User-Id": str(user_id)},
+            )
+            assert code == 401
+
+            code, _ = await _asgi_request(
+                "POST",
+                f"/accounts/{user_id}/verify",
+                json_body={"national_id": nid},
+            )
+            assert code == 401
+
+            customer_token = create_access_token(user_id=user_id, role="CUSTOMER")
+            other_customer_token = create_access_token(
+                user_id=user_id + 999999,
+                role="CUSTOMER",
+            )
+            support_token = create_access_token(user_id=999001, role="SUPPORT")
+
+            # 2c. RBAC checks: other customer cannot verify (403); SUPPORT cannot access /wallet (403)
+            code, _ = await _asgi_request(
+                "POST",
+                f"/accounts/{user_id}/verify",
+                headers={"Authorization": f"Bearer {other_customer_token}"},
+                json_body={"national_id": nid},
+            )
+            assert code == 403
+
+            code, _ = await _asgi_request(
+                "GET",
+                "/wallet",
+                headers={"Authorization": f"Bearer {support_token}"},
+            )
+            assert code == 403
+
+            # 3. POST /accounts/{id}/verify (authenticated owner)
             code, ver_body = await _asgi_request(
                 "POST",
                 f"/accounts/{user_id}/verify",
+                headers={"Authorization": f"Bearer {customer_token}"},
                 json_body={"national_id": nid},
             )
             assert code == 200
             assert ver_body["verification_level"] == "VERIFIED"
             assert ver_body["daily_payment_limit"] == "30000.00"
 
-            # 4. GET /wallet
+            # 4. GET /wallet (JWT Bearer auth)
             code, wallet_body = await _asgi_request(
                 "GET",
                 "/wallet",
-                headers={"X-User-Id": str(user_id)},
+                headers={"Authorization": f"Bearer {customer_token}"},
             )
             assert code == 200
             wallet_id = wallet_body["wallet_id"]
@@ -126,7 +166,7 @@ def test_accounts_and_wallet_api_end_to_end_on_postgresql() -> None:
             code, _ = await _asgi_request(
                 "POST",
                 "/wallet/topups",
-                headers={"X-User-Id": str(user_id)},
+                headers={"Authorization": f"Bearer {customer_token}"},
                 json_body={
                     "amount": 100.5,
                     "reference_id": f"API-FLT-{suffix}",
@@ -139,7 +179,7 @@ def test_accounts_and_wallet_api_end_to_end_on_postgresql() -> None:
             code, topup_body = await _asgi_request(
                 "POST",
                 "/wallet/topups",
-                headers={"X-User-Id": str(user_id)},
+                headers={"Authorization": f"Bearer {customer_token}"},
                 json_body={
                     "amount": "250.50",
                     "reference_id": f"API-TOP-{suffix}",
@@ -153,12 +193,36 @@ def test_accounts_and_wallet_api_end_to_end_on_postgresql() -> None:
             code, ledger_body = await _asgi_request(
                 "GET",
                 "/wallet/ledger",
-                headers={"X-User-Id": str(user_id)},
+                headers={"Authorization": f"Bearer {customer_token}"},
             )
             assert code == 200
             assert len(ledger_body["entries"]) == 1
             assert ledger_body["entries"][0]["amount"] == "250.50"
             assert ledger_body["entries"][0]["operation_type"] == "TOPUP"
+
+            # 8. Verify audit_log entries were recorded in PostgreSQL
+            engine = create_engine_from_settings(get_settings())
+            session_factory = create_session_factory(engine)
+            async with session_factory() as session:
+                rows = (
+                    await session.execute(
+                        text(
+                            "SELECT action, actor_id, actor_role "
+                            "FROM audit_log "
+                            "WHERE (entity_name = 'user' AND entity_id = :uid) "
+                            "OR (entity_name = 'wallet' AND entity_id = :wid)"
+                        ),
+                        {"uid": str(user_id), "wid": str(wallet_id)},
+                    )
+                ).all()
+            await engine.dispose()
+            recorded_actions = {row[0] for row in rows}
+            assert {
+                "CUSTOMER_REGISTERED",
+                "WALLET_CREATED",
+                "CUSTOMER_VERIFIED",
+                "WALLET_TOPUP",
+            }.issubset(recorded_actions)
         finally:
             await dispose_engine()
             if user_id is not None:
@@ -167,6 +231,14 @@ def test_accounts_and_wallet_api_end_to_end_on_postgresql() -> None:
                 async with session_factory() as session: # noqa: SIM117
                     async with session.begin():
                         if wallet_id is not None:
+                            await session.execute(
+                                text(
+                                    "DELETE FROM audit_log "
+                                    "WHERE (entity_name = 'user' AND entity_id = :uid) "
+                                    "OR (entity_name = 'wallet' AND entity_id = :wid)"
+                                ),
+                                {"uid": str(user_id), "wid": str(wallet_id)},
+                            )
                             await session.execute(
                                 text("DELETE FROM ledger_entries WHERE wallet_id = :wid"),
                                 {"wid": wallet_id},
