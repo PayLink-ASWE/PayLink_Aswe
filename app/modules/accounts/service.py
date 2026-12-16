@@ -71,16 +71,20 @@ class AccountsService:
         details: str,
         actor_id: int | None = None,
         actor_role: str = "SYSTEM",
+        ip_address: str | None = None,
     ) -> None:
         if self._audit is not None:
-            await self._audit(
-                actor_id=actor_id,
-                actor_role=actor_role,
-                action=action,
-                entity_name="user",
-                entity_id=entity_id,
-                change_details=details,
-            )
+            kwargs: dict[str, Any] = {
+                "actor_id": actor_id,
+                "actor_role": actor_role,
+                "action": action,
+                "entity_name": "user",
+                "entity_id": entity_id,
+                "change_details": details,
+            }
+            if ip_address is not None:
+                kwargs["ip_address"] = ip_address
+            await self._audit(**kwargs)
 
     async def get_account_by_id(self, user_id: int) -> AccountProfile:
         return await self._repo.get_user_by_id(user_id)
@@ -200,6 +204,9 @@ class AccountsService:
         reason: str,
         *,
         blocked_until: datetime | None = None,
+        actor_id: int | None = None,
+        actor_role: str | None = None,
+        ip_address: str | None = None,
     ) -> AccountProfile:
         if not reason.strip():
             raise AccountError("Block reason is required.")
@@ -213,7 +220,10 @@ class AccountsService:
         await self._record_audit(
             action="ACCOUNT_BLOCKED",
             entity_id=str(user_id),
-            details=f"reason={reason} blocked_until={blocked_until}",
+            details=f"reason={reason.strip()} blocked_until={blocked_until}",
+            actor_id=actor_id,
+            actor_role=actor_role.strip().upper() if actor_role else "SYSTEM",
+            ip_address=ip_address,
         )
         return updated
 
@@ -221,6 +231,10 @@ class AccountsService:
         self,
         user_id: int,
         reason: str,
+        *,
+        actor_id: int | None = None,
+        actor_role: str | None = None,
+        ip_address: str | None = None,
     ) -> AccountProfile:
         if not reason.strip():
             raise AccountError("Unblock reason is required.")
@@ -233,7 +247,10 @@ class AccountsService:
         await self._record_audit(
             action="ACCOUNT_UNBLOCKED",
             entity_id=str(user_id),
-            details=f"reason={reason}",
+            details=f"reason={reason.strip()}",
+            actor_id=actor_id,
+            actor_role=actor_role.strip().upper() if actor_role else "SYSTEM",
+            ip_address=ip_address,
         )
         return updated
 

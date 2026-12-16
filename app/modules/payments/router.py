@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
@@ -62,11 +63,11 @@ def get_event_bus() -> InProcessEventBus:
     return InProcessEventBus()
 
 
-def get_payment_service(
+async def get_payment_service(
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
     biller_factory: BillerAdapterFactory = Depends(get_biller_adapter_factory),  # noqa: B008
     event_bus: InProcessEventBus = Depends(get_event_bus),  # noqa: B008
-) -> PaymentService:
+) -> AsyncIterator[PaymentService]:
     """Construct PaymentService wired with module ports sharing the request session."""
     settings = get_settings()
     audit_service = AuditService(AuditRepository(session))
@@ -97,7 +98,7 @@ def get_payment_service(
     )
     from app.modules.payments.service import PaymentService
 
-    return PaymentService(
+    service = PaymentService(
         repository=payment_repo,
         tx_manager=SqlAlchemyTransactionManager(session),
         catalog_port=catalog_service,
@@ -111,6 +112,9 @@ def get_payment_service(
         biller_timeout_seconds=float(settings.biller_timeout_seconds),
         default_commission_rate=settings.agent_commission_rate,
     )
+    yield service
+    if session.in_transaction():
+        await session.commit()
 
 
 def get_wallet_lookup_service(
