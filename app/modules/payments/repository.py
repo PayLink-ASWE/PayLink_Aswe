@@ -324,7 +324,9 @@ class SqlAlchemyPaymentRepository:
 
         aggregate.id = model.id
         aggregate.pending_transitions.clear()
-        await self._session.refresh(model, attribute_names=["state_history"])
+        await self._session.refresh(
+            model, attribute_names=["created_at", "updated_at", "state_history"]
+        )
         return await self._to_loaded_payment(model)
 
     async def get_by_reference(
@@ -400,7 +402,9 @@ class SqlAlchemyPaymentRepository:
             )
         await self._session.flush()
         aggregate.pending_transitions.clear()
-        await self._session.refresh(model, attribute_names=["state_history"])
+        await self._session.refresh(
+            model, attribute_names=["created_at", "updated_at", "state_history"]
+        )
         return await self._to_loaded_payment(model)
 
     async def list_payments_for_wallet(

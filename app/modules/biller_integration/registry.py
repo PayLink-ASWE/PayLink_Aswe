@@ -52,6 +52,11 @@ def _build_electroco(settings: Settings, base_url: str, timeout: float) -> Bille
             base_url=base_url,
             version=cast(ElectroCoApiVersion, version),
             timeout_seconds=timeout,
+            signing_secret=(
+                settings.electroco_v2_signing_secret.get_secret_value()
+                if settings.electroco_v2_signing_secret is not None
+                else None
+            ),
         )
     )
 

@@ -112,6 +112,38 @@ async def get_active_service(
         _raise_http_for_catalog_error(exc)
 
 
+@admin_router.get(
+    "",
+    response_model=list[BillerCatalogSummary],
+)
+async def list_billers_admin(
+    category: str | None = Query(default=None),
+    actor: CatalogActor = Depends(require_admin_actor),  # noqa: B008
+    service: CatalogService = Depends(get_catalog_service),  # noqa: B008
+) -> list[BillerCatalogSummary]:
+    """List all billers and services including DISABLED entries (FR-6)."""
+    try:
+        return await service.list_all_billers(actor=actor, category=category)
+    except CatalogError as exc:
+        _raise_http_for_catalog_error(exc)
+
+
+@admin_router.get(
+    "/{biller_code}",
+    response_model=BillerCatalogSummary,
+)
+async def get_biller_admin(
+    biller_code: str,
+    actor: CatalogActor = Depends(require_admin_actor),  # noqa: B008
+    service: CatalogService = Depends(get_catalog_service),  # noqa: B008
+) -> BillerCatalogSummary:
+    """Inspect a biller and all of its services regardless of status (FR-6)."""
+    try:
+        return await service.get_biller_summary_admin(biller_code, actor=actor)
+    except CatalogError as exc:
+        _raise_http_for_catalog_error(exc)
+
+
 @admin_router.post(
     "",
     response_model=BillerResponse,
