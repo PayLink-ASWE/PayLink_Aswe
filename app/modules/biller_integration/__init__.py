@@ -14,12 +14,14 @@ from app.modules.biller_integration.port import (
     BillerPaymentRequest,
     BillerPaymentResult,
     BillerPort,
+    CallbackClaimResult,
     CallbackDeduplicationPort,
     CallbackValidationError,
     CallbackVerificationError,
     NormalizedCallbackEvent,
     PaymentResultPort,
     ProviderResultAck,
+    TransactionalCallbackDeduplicationPort,
 )
 
 __all__ = [
@@ -32,11 +34,13 @@ __all__ = [
     "BillerPaymentRequest",
     "BillerPaymentResult",
     "BillerPort",
+    "CallbackClaimResult",
     "CallbackDeduplicationPort",
     "CallbackValidationError",
     "CallbackVerificationError",
     "NormalizedCallbackEvent",
     "PaymentResultPort",
     "ProviderResultAck",
+    "TransactionalCallbackDeduplicationPort",
     "UnknownBillerError",
 ]

@@ -93,59 +93,81 @@ Central Alembic registry: `app/models/__init__.py` imports all 14 models into `a
 
 ## AuditPort
 
-Every module records its own audit events through
-`app.modules.audit.contracts.AuditPort`. The audit module owns the audit log;
-other modules never write to it directly.
+Implemented by `app/modules/audit/contracts.py` (`AuditPort`, `AuditRecord`,
+`ALLOWED_ACTOR_ROLES`) and `app/modules/audit/service.py` (`AuditService`,
+`InMemoryAudit`, `validate_audit_input`). The audit module owns the audit log;
+other modules call the port and never write to `audit_log` directly.
 
 ### Signature
 
 ```python
 from typing import Protocol
 
+@runtime_checkable
 class AuditPort(Protocol):
-    def record(
+    async def record(
         self,
-        actor: str,
+        *,
+        actor_id: int | None,
+        actor_role: str,
         action: str,
-        entity_type: str,
-        entity_ref: str,
-        reason: str,
-        metadata: dict | None = None,
+        entity_name: str,
+        entity_id: str,
+        change_details: str | None = None,
+        ip_address: str | None = None,
     ) -> AuditRecord: ...
 ```
 
-### Rules
+`AuditRecord` is a frozen dataclass with `actor_id`, `actor_role`, `action`,
+`entity_name`, `entity_id`, `change_details`, `ip_address` and `created_at`.
+`created_at` is UTC and set by the implementation; callers do not pass it.
+There is no `reason` or `metadata` argument and no synchronous `record`.
 
-- **Append-only.** There is no update or delete operation. Corrections are
+### Rules (from `app/modules/audit/service.py`)
+
+- **Append-only.** `AuditPort` exposes only `record`; `AuditRepository`
+  (`app/modules/audit/repository.py`) exposes `add`, `list_by_entity` and
+  `count_by_action`. There is no update or delete operation; corrections are
   recorded as new entries.
-- **Reason is required.** `actor`, `action`, `entity_type`, `entity_ref` and
-  `reason` must be non-blank. `record` raises `ValueError` otherwise.
-- **Nobody writes to the audit table directly.** Every module owner calls
-  `AuditPort.record` for the actions they own.
-- **Timestamps are service-owned.** `occurred_at` is set by the implementation
-  in UTC; callers do not pass it.
-- **Metadata is copied.** The implementation stores a copy so later caller
-  mutations do not alter the saved record.
+- **Allowed roles.** `actor_role` must be one of `ALLOWED_ACTOR_ROLES` in
+  `app/modules/audit/contracts.py`: `CUSTOMER`, `AGENT`, `ADMIN`, `SUPPORT`,
+  `SYSTEM`.
+- **Non-blank fields.** `action`, `entity_name` and `entity_id` must be
+  non-blank strings.
+- **`change_details` carries the "why".** `ADMIN` and `SUPPORT` records must
+  supply non-blank `change_details` so the reason required by FR-25 is kept.
+  Other roles may omit it (default `None`).
+- **`ip_address` length.** If supplied, it must not exceed
+  `MAX_IP_ADDRESS_LENGTH` (45 characters).
+- Failures raise `AuditValidationError`, a `ValueError` subclass defined in
+  `app/modules/audit/contracts.py`. Validation runs before `InMemoryAudit`
+  appends or `AuditService` persists.
+- **Repositories only flush.** `AuditRepository.add` inserts and calls
+  `await session.flush()`; it never commits or rolls back. The caller owns the
+  surrounding transaction (for example `async with session.begin()`).
 
 ### Usage
 
 ```python
-from app.modules.audit.service import InMemoryAudit
+from app.modules.audit.repository import AuditRepository
+from app.modules.audit.service import AuditService
 
-audit = InMemoryAudit()
+audit = AuditService(AuditRepository(session))
 
-record = audit.record(
-    actor="admin-42",
-    action="refund.approved",
-    entity_type="payment",
-    entity_ref="pay-1001",
-    reason="Customer reported a duplicate charge",
-    metadata={"amount": "150.00", "currency": "EGP"},
+record = await audit.record(
+    actor_id=42,
+    actor_role="ADMIN",
+    action="biller.created",
+    entity_name="biller",
+    entity_id="ELECTROCO",
+    change_details="Approved after ticket TICKET-123 review",
+    ip_address="127.0.0.1",
 )
 ```
 
-`audit.list_by_entity("pay-1001")` returns that entity's records in insertion
-order.
+`InMemoryAudit` implements the same async `record` signature for tests.
+`list_by_entity(entity_name, entity_id)` is available on `InMemoryAudit` and
+`AuditRepository` (insertion order); it is not part of `AuditPort`.
 
 ---
 
@@ -297,7 +319,9 @@ TopUpNet Webhook ──▶ [P3: callbacks_router + TopUpNetAdapter]
 ```
 
 - **P3 never imports or calls `PaymentService` internals or mutates `Payment` states directly.**
-- **Missing Specification Notice:** The Student Brief, SRS, and design docs do not define TopUpNet's exact HTTP signature header name, signing algorithm (e.g., HMAC-SHA256 vs static secret header), shared key config name, or raw JSON callback schema. These remain uninvented and are recorded in Section 9 (Open Questions).
+- **Durable Deduplication (`0004_biller_callback_events`):** Implemented via `CallbackEventModel` (`biller_callback_events`, `UNIQUE(biller_code, event_id)`) and `SqlAlchemyCallbackDeduplicator` (`TransactionalCallbackDeduplicationPort`), mounted on `app.main` and wired to `PaymentResultPort` (`PaymentService.apply_provider_result`) and `AuditPort`.
+- **Missing Specification Notice:** The Student Brief, SRS, and design docs do not define TopUpNet's exact HTTP signature header name, signing algorithm (e.g., HMAC-SHA256 vs static secret header), shared key config name, or raw JSON callback schema. Therefore `UnconfiguredCallbackVerifier` remains fail-closed (`HTTP 401`) until the official specification is supplied (recorded in Section 9).
+- **ElectroCo v2 Blocked Notice (`T-27`):** `app/modules/biller_integration/adapters/electroco/v2.py` provides contract-independent piasters conversion (`egp_to_piasters` / `piasters_to_egp` via `Money`), `ElectroCoRequestSigner` (`UnconfiguredElectroCoSigner`), and `build_electroco_adapter`. The live v2 adapter remains blocked pending the official ElectroCo v2 API contract.
 
 ---
 

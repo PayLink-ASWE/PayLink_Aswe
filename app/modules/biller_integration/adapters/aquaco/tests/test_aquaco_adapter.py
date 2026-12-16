@@ -20,6 +20,10 @@ from app.modules.biller_integration import (
 )
 from app.modules.biller_integration.adapters.aquaco import AquaCoAdapter
 from app.modules.biller_integration.mocks.aquaco import app as aquaco_mock_app
+from app.modules.biller_integration.mocks.aquaco.main import (
+    configure_mock,
+    reset_mock,
+)
 
 
 def test_aquaco_adapter_works_against_soap_mock_service() -> None:
@@ -75,6 +79,8 @@ def test_aquaco_adapter_handles_rejections_malformed_xml_unknown_codes_and_timeo
             raise httpx.ConnectError("SOAP network down", request=request)
         if "MALFORMED" in body:
             return httpx.Response(200, content=b"<soap:Envelope><broken")
+        if "NON_UTF8" in body:
+            return httpx.Response(200, content=b"\xff\xfe\x00\x80")
         if "DTD_XXE" in body:
             return httpx.Response(
                 200,
@@ -141,6 +147,15 @@ def test_aquaco_adapter_handles_rejections_malformed_xml_unknown_codes_and_timeo
                     )
                 )
 
+            with pytest.raises(BillerIntegrationError, match="non-UTF-8"):
+                await adapter.inquire(
+                    BillerInquiryRequest(
+                        biller_code="AQUACO",
+                        service_code="WATER_BILL",
+                        customer_account_number="NON_UTF8",
+                    )
+                )
+
             rejected = await adapter.pay(
                 BillerPaymentRequest(
                     payment_reference="PAY-REJECT",
@@ -166,6 +181,19 @@ def test_aquaco_adapter_handles_rejections_malformed_xml_unknown_codes_and_timeo
             )
             assert malformed_pay.outcome is BillerOutcome.UNKNOWN
             assert malformed_pay.error_code == "MALFORMED_XML"
+
+            non_utf8_pay = await adapter.pay(
+                BillerPaymentRequest(
+                    payment_reference="PAY-NON_UTF8",
+                    biller_code="AQUACO",
+                    service_code="WATER_BILL",
+                    customer_account_number="1234",
+                    bill_amount=Decimal("200.00"),
+                    idempotency_key="idem-utf8",
+                )
+            )
+            assert non_utf8_pay.outcome is BillerOutcome.UNKNOWN
+            assert non_utf8_pay.error_code == "MALFORMED_XML"
 
             xxe_pay = await adapter.pay(
                 BillerPaymentRequest(
@@ -216,3 +244,177 @@ def test_aquaco_adapter_handles_rejections_malformed_xml_unknown_codes_and_timeo
 
     with pytest.raises(BillerCallbackUnsupportedError):
         adapter.parse_callback(b"<xml/>", {})
+
+
+def test_aquaco_mock_supports_refusal_soap_fault_http_500_delay_and_timeout() -> None:
+    transport = httpx.ASGITransport(app=aquaco_mock_app)
+
+    async def _run() -> None:
+        try:
+            # 1. Refusal scenario (EXCEEDS_BILL)
+            configure_mock(
+                mode="refused",
+                error_code="EXCEEDS_BILL",
+                reason="Amount exceeds bill amount",
+            )
+            adapter = AquaCoAdapter(
+                base_url="http://aquaco.mock",
+                transport=transport,
+                timeout_seconds=1.0,
+            )
+            try:
+                inq = await adapter.inquire(
+                    BillerInquiryRequest(
+                        biller_code="AQUACO",
+                        service_code="WATER_BILL",
+                        customer_account_number="99887766",
+                    )
+                )
+                assert inq.is_payable is False
+
+                refused = await adapter.pay(
+                    BillerPaymentRequest(
+                        payment_reference="PAY-AQUA-REF",
+                        biller_code="AQUACO",
+                        service_code="WATER_BILL",
+                        customer_account_number="99887766",
+                        bill_amount=Decimal("500.00"),
+                        idempotency_key="idem-aqua-ref",
+                    )
+                )
+                assert refused.outcome is BillerOutcome.FAILED
+                assert refused.error_code == "EXCEEDS_BILL"
+                assert refused.reason == "Amount exceeds bill amount"
+            finally:
+                await adapter.aclose()
+
+            # 2. SOAP <Fault> scenario during inquiry and payment
+            configure_mock(
+                mode="fault",
+                error_code="soap:Client",
+                reason="Invalid subscriber water meter",
+            )
+            adapter = AquaCoAdapter(
+                base_url="http://aquaco.mock",
+                transport=transport,
+                timeout_seconds=1.0,
+            )
+            try:
+                with pytest.raises(BillerIntegrationError, match="SOAP fault"):
+                    await adapter.inquire(
+                        BillerInquiryRequest(
+                            biller_code="AQUACO",
+                            service_code="WATER_BILL",
+                            customer_account_number="99887766",
+                        )
+                    )
+
+                fault_pay = await adapter.pay(
+                    BillerPaymentRequest(
+                        payment_reference="PAY-AQUA-FAULT",
+                        biller_code="AQUACO",
+                        service_code="WATER_BILL",
+                        customer_account_number="99887766",
+                        bill_amount=Decimal("120.00"),
+                        idempotency_key="idem-aqua-fault",
+                    )
+                )
+                assert fault_pay.outcome is BillerOutcome.FAILED
+                assert fault_pay.error_code == "soap:Client"
+                assert fault_pay.reason == "Invalid subscriber water meter"
+            finally:
+                await adapter.aclose()
+
+            # 3. HTTP 500 error scenario
+            configure_mock(
+                mode="error",
+                error_status_code=500,
+                reason="AquaCo SOAP gateway crashed",
+            )
+            adapter = AquaCoAdapter(
+                base_url="http://aquaco.mock",
+                transport=transport,
+                timeout_seconds=1.0,
+            )
+            try:
+                with pytest.raises(BillerIntegrationError):
+                    await adapter.inquire(
+                        BillerInquiryRequest(
+                            biller_code="AQUACO",
+                            service_code="WATER_BILL",
+                            customer_account_number="99887766",
+                        )
+                    )
+
+                err_pay = await adapter.pay(
+                    BillerPaymentRequest(
+                        payment_reference="PAY-AQUA-500",
+                        biller_code="AQUACO",
+                        service_code="WATER_BILL",
+                        customer_account_number="99887766",
+                        bill_amount=Decimal("120.00"),
+                        idempotency_key="idem-aqua-500",
+                    )
+                )
+                assert err_pay.outcome is BillerOutcome.UNKNOWN
+                assert err_pay.error_code == "HTTP_500"
+            finally:
+                await adapter.aclose()
+
+            # 4. Configurable delay shorter than timeout -> succeeds
+            configure_mock(mode="success", delay_seconds=0.05)
+            fast_adapter = AquaCoAdapter(
+                base_url="http://aquaco.mock",
+                transport=transport,
+                timeout_seconds=1.0,
+            )
+            try:
+                ok_pay = await fast_adapter.pay(
+                    BillerPaymentRequest(
+                        payment_reference="PAY-AQUA-DELAY-OK",
+                        biller_code="AQUACO",
+                        service_code="WATER_BILL",
+                        customer_account_number="99887766",
+                        bill_amount=Decimal("120.00"),
+                        idempotency_key="idem-aqua-delay-ok",
+                    )
+                )
+                assert ok_pay.outcome is BillerOutcome.COMPLETED
+            finally:
+                await fast_adapter.aclose()
+
+            # 5. Delay longer than timeout_seconds -> timeout handling
+            configure_mock(mode="success", delay_seconds=0.30)
+            slow_adapter = AquaCoAdapter(
+                base_url="http://aquaco.mock",
+                transport=transport,
+                timeout_seconds=0.05,
+            )
+            try:
+                timed_out = await slow_adapter.pay(
+                    BillerPaymentRequest(
+                        payment_reference="PAY-AQUA-TIMEOUT",
+                        biller_code="AQUACO",
+                        service_code="WATER_BILL",
+                        customer_account_number="99887766",
+                        bill_amount=Decimal("120.00"),
+                        idempotency_key="idem-aqua-to",
+                    )
+                )
+                assert timed_out.outcome is BillerOutcome.UNKNOWN
+                assert timed_out.error_code == "TIMEOUT"
+
+                with pytest.raises(BillerIntegrationError):
+                    await slow_adapter.inquire(
+                        BillerInquiryRequest(
+                            biller_code="AQUACO",
+                            service_code="WATER_BILL",
+                            customer_account_number="99887766",
+                        )
+                    )
+            finally:
+                await slow_adapter.aclose()
+        finally:
+            reset_mock()
+
+    asyncio.run(_run())

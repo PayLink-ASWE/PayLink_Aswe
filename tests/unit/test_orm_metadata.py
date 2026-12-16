@@ -25,10 +25,11 @@ EXPECTED_TABLES = {
     "audit_log",
     "reconciliation_runs",
     "reconciliation_items",
+    "biller_callback_events",
 }
 
 
-def test_orm_metadata_when_models_imported_then_all_16_tables_registered() -> None:
+def test_orm_metadata_when_models_imported_then_all_17_tables_registered() -> None:
     assert set(Base.metadata.tables.keys()) == EXPECTED_TABLES
 
 

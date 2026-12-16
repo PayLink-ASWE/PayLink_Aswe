@@ -241,6 +241,42 @@ class CallbackDeduplicationPort(Protocol):
         ...
 
 
+class CallbackClaimResult(BaseModel):
+    """Result of an atomic callback deduplication claim attempt."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    claimed: bool
+    payment_state: str | None = None
+
+
+@runtime_checkable
+class TransactionalCallbackDeduplicationPort(CallbackDeduplicationPort, Protocol):
+    """Concurrency-safe claim/complete deduplication boundary for callbacks."""
+
+    async def try_claim(
+        self,
+        *,
+        biller_code: str,
+        event_id: str,
+        payment_reference: str,
+        outcome: str,
+        provider_reference: str | None = None,
+    ) -> CallbackClaimResult:
+        """Atomically claim (biller_code, event_id) or return existing state if duplicate."""
+        ...
+
+    async def complete_claim(
+        self,
+        *,
+        biller_code: str,
+        event_id: str,
+        payment_state: str | None,
+    ) -> None:
+        """Mark a claimed callback event as PROCESSED with its final payment_state."""
+        ...
+
+
 @runtime_checkable
 class PaymentResultPort(Protocol):
     """Handoff contract implemented by P2 (PaymentService) for provider results."""

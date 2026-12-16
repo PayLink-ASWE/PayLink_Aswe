@@ -37,6 +37,11 @@ class NotificationWorker:
         self._max_retries = max_retries
         self._sleep = sleep
 
+    @property
+    def max_retries(self) -> int:
+        """Return configured maximum retry attempts after the initial send."""
+        return self._max_retries
+
     def process(self, request: NotificationRequest) -> DeliveryResult:
         """Deliver the request with the provider registered for its channel."""
         provider = self._providers.get(request.channel)

@@ -5,7 +5,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from decimal import Decimal
+from typing import Literal, Protocol, cast
 
 from app.modules.audit.contracts import AuditPort
 from app.modules.reconciliation.importer import (
@@ -16,13 +17,19 @@ from app.modules.reconciliation.importer import (
 from app.modules.reconciliation.matcher import (
     MatchCategory,
     PaymentSnapshot,
+    ReconciliationItem,
     match,
 )
 from app.modules.reconciliation.report import (
     ReconciliationReport,
     build_report,
 )
-from app.modules.reconciliation.repository import ReconciliationRepository
+from app.modules.reconciliation.repository import (
+    ItemRow,
+    ReconciliationRepository,
+    RunRow,
+    deserialize_row_errors,
+)
 
 
 class ReconciliationInputError(ValueError):
@@ -50,6 +57,16 @@ class RunResult:
     """Result of one reconciliation run."""
 
     run_id: int
+    report: ReconciliationReport
+    period: tuple[datetime, datetime] | None = None
+
+
+@dataclass(frozen=True)
+class StoredRunReport:
+    """A persisted run with its stored item rows and reconstruction report."""
+
+    run: RunRow
+    item_rows: list[ItemRow]
     report: ReconciliationReport
 
 
@@ -143,7 +160,7 @@ class ReconciliationService:
                     file_name=file_name,
                     report=report,
                 )
-            return RunResult(run_id=run.id, report=report)
+            return RunResult(run_id=run.id, report=report, period=None)
 
         period_start, period_end = period_bounds(rows)
         payments = await self._payment_source.list_payments(
@@ -169,7 +186,27 @@ class ReconciliationService:
                 report=report,
             )
 
-        return RunResult(run_id=run.id, report=report)
+        return RunResult(
+            run_id=run.id,
+            report=report,
+            period=(period_start, period_end),
+        )
+
+    async def get_report(self, run_id: int) -> StoredRunReport | None:
+        """Load one persisted run's report from the reconciliation repository."""
+
+        run = await self._repository.get_run(run_id)
+        if run is None:
+            return None
+
+        item_rows = await self._repository.list_items(run_id)
+        summary = await self._repository.count_by_category(run_id)
+        report = ReconciliationReport(
+            items=[_stored_item(row, run.created_at) for row in item_rows],
+            errors=deserialize_row_errors(run.row_errors),
+            summary=summary,
+        )
+        return StoredRunReport(run=run, item_rows=item_rows, report=report)
 
     async def _record_audit(
         self,
@@ -197,3 +234,60 @@ class ReconciliationService:
 def _require_non_blank(name: str, value: str) -> None:
     if not value or not value.strip():
         raise ReconciliationInputError(f"{name} must not be empty or whitespace")
+
+
+def _stored_item(row: ItemRow, fallback_time: datetime) -> ReconciliationItem:
+    """Rebuild a report item from the columns persisted for reconciliation."""
+
+    has_settlement = any(
+        value is not None
+        for value in (
+            row.settlement_amount,
+            row.settlement_status,
+            row.biller_code,
+            row.biller_reference,
+        )
+    )
+    settlement = (
+        SettlementRow(
+            payment_ref=row.payment_ref or "",
+            biller_code=row.biller_code or "",
+            biller_reference=row.biller_reference or "",
+            amount=(
+                row.settlement_amount
+                if row.settlement_amount is not None
+                else Decimal(0)
+            ),
+            status=cast(
+                Literal["SUCCESS", "FAILED"],
+                row.settlement_status or "SUCCESS",
+            ),
+            settled_at=fallback_time,
+        )
+        if has_settlement
+        else None
+    )
+
+    has_payment = (
+        row.paylink_amount is not None or row.paylink_state is not None
+    )
+    payment = (
+        PaymentSnapshot(
+            payment_ref=row.payment_ref or "",
+            amount=(
+                row.paylink_amount if row.paylink_amount is not None else Decimal(0)
+            ),
+            state=row.paylink_state or "",
+            provider_reference=row.biller_reference,
+        )
+        if has_payment
+        else None
+    )
+
+    return ReconciliationItem(
+        category=row.category,
+        payment_ref=row.payment_ref or "",
+        settlement=settlement,
+        payment=payment,
+        note=row.note,
+    )

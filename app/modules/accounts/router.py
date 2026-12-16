@@ -6,11 +6,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db_session
+from app.core.errors import AuthorizationError
+from app.core.security import AuthenticatedActor, get_current_actor
 from app.modules.accounts.contracts import (
     AccountError,
     AccountNotFoundError,
     DuplicateAccountError,
     RegisterCustomerInput,
+    UserRole,
     VerificationError,
 )
 from app.modules.accounts.repository import SqlAlchemyAccountsRepository
@@ -20,6 +23,8 @@ from app.modules.accounts.schemas import (
     VerifyCustomerRequest,
 )
 from app.modules.accounts.service import AccountsService
+from app.modules.audit.repository import AuditRepository
+from app.modules.audit.service import AuditService
 from app.modules.wallet.repository import SqlAlchemyWalletRepository
 from app.modules.wallet.service import WalletService
 
@@ -28,10 +33,15 @@ router = APIRouter(prefix="/accounts", tags=["Accounts"])
 
 def _build_accounts_service(session: AsyncSession) -> AccountsService:
     settings = get_settings()
-    wallet_service = WalletService(SqlAlchemyWalletRepository(session))
+    audit_service = AuditService(AuditRepository(session))
+    wallet_service = WalletService(
+        SqlAlchemyWalletRepository(session),
+        audit_recorder=audit_service.record,
+    )
     return AccountsService(
         SqlAlchemyAccountsRepository(session),
         wallet_port=wallet_service,
+        audit_recorder=audit_service.record,
         basic_daily_limit=settings.basic_daily_limit_egp,
         verified_daily_limit=settings.verified_daily_limit_egp,
         agent_commission_rate=settings.agent_commission_rate,
@@ -89,15 +99,23 @@ async def register_customer(
 async def verify_customer(
     account_id: int,
     payload: VerifyCustomerRequest,
+    actor: AuthenticatedActor = Depends(get_current_actor), # noqa: B008
     session: AsyncSession = Depends(get_db_session), # noqa: B008
 ) -> CustomerProfileResponse:
     """Upgrade a basic customer to VERIFIED and raise daily limit (FR-2)."""
+    if actor.user_id != account_id and actor.role not in {
+        UserRole.SUPPORT.value,
+        UserRole.ADMIN.value,
+    }:
+        raise AuthorizationError("You do not have permission to verify this account.")
     service = _build_accounts_service(session)
     try:
         async with session.begin():
             profile = await service.upgrade_to_verified(
                 customer_id=account_id,
                 national_id=payload.national_id,
+                actor_id=actor.user_id,
+                actor_role=actor.role,
             )
     except AccountError as exc:
         _raise_http_for_account_error(exc)

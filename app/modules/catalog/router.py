@@ -8,7 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db_session
+from app.core.security import AuthenticatedActor, require_admin
 from app.modules.audit.contracts import AuditPort
+from app.modules.audit.repository import AuditRepository
+from app.modules.audit.service import AuditService
 from app.modules.catalog.contracts import (
     BillerDisabledError,
     BillerNotFoundError,
@@ -35,14 +38,16 @@ router = APIRouter(prefix="/api/v1/billers", tags=["Catalog"])
 admin_router = APIRouter(prefix="/api/v1/admin/billers", tags=["Catalog Admin"])
 
 
-def get_audit_port() -> AuditPort | None:
-    """Port dependency for AuditPort (wired at app composition root)."""
-    return None
+def get_audit_port(
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+) -> AuditPort:
+    """Provide the shared AuditPort backed by the request-scoped DB session."""
+    return AuditService(AuditRepository(session))
 
 
 def get_catalog_service(
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
-    audit_port: AuditPort | None = Depends(get_audit_port),  # noqa: B008
+    audit_port: AuditPort = Depends(get_audit_port),  # noqa: B008
 ) -> CatalogService:
     """FastAPI dependency constructing CatalogService with repository and audit port."""
     settings = get_settings()
@@ -54,14 +59,14 @@ def get_catalog_service(
     )
 
 
-def require_admin_actor() -> CatalogActor:
-    """Fail-closed auth placeholder until P2 implements app.core.security."""
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail=(
-            "Admin authentication is required and depends on P2 "
-            "app.core.security implementation."
-        ),
+def require_admin_actor(
+    actor: AuthenticatedActor = Depends(require_admin),  # noqa: B008
+) -> CatalogActor:
+    """Adapt the authenticated ADMIN actor into the catalog actor context."""
+    return CatalogActor(
+        user_id=actor.user_id,
+        role=actor.role,
+        ip_address=actor.ip_address,
     )
 
 
@@ -116,10 +121,15 @@ async def create_biller(
     payload: BillerCreateRequest,
     actor: CatalogActor = Depends(require_admin_actor),  # noqa: B008
     service: CatalogService = Depends(get_catalog_service),  # noqa: B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> BillerResponse:
     """Add a new biller to the catalog (FR-6 / US-08)."""
     try:
-        return await service.create_biller(payload, actor=actor)
+        # Same request-scoped session as CatalogService/AuditPort (FastAPI caches
+        # the get_db_session dependency), so the mutation and its audit entry commit
+        # together or roll back together.
+        async with session.begin():
+            return await service.create_biller(payload, actor=actor)
     except CatalogError as exc:
         _raise_http_for_catalog_error(exc)
 
@@ -133,10 +143,16 @@ async def update_biller(
     payload: BillerUpdateRequest,
     actor: CatalogActor = Depends(require_admin_actor),  # noqa: B008
     service: CatalogService = Depends(get_catalog_service),  # noqa: B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> BillerResponse:
     """Update a biller or toggle ACTIVE/DISABLED status (FR-6 / US-08)."""
     try:
-        return await service.update_biller(biller_code, payload, actor=actor)
+        async with session.begin():
+            return await service.update_biller(
+                biller_code,
+                payload,
+                actor=actor,
+            )
     except CatalogError as exc:
         _raise_http_for_catalog_error(exc)
 
@@ -151,10 +167,16 @@ async def create_service(
     payload: BillerServiceCreateRequest,
     actor: CatalogActor = Depends(require_admin_actor),  # noqa: B008
     service: CatalogService = Depends(get_catalog_service),  # noqa: B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> BillerServiceResponse:
     """Add a service under an existing biller (FR-6 / US-08)."""
     try:
-        return await service.create_service(biller_code, payload, actor=actor)
+        async with session.begin():
+            return await service.create_service(
+                biller_code,
+                payload,
+                actor=actor,
+            )
     except CatalogError as exc:
         _raise_http_for_catalog_error(exc)
 
@@ -169,14 +191,16 @@ async def update_service(
     payload: BillerServiceUpdateRequest,
     actor: CatalogActor = Depends(require_admin_actor),  # noqa: B008
     service: CatalogService = Depends(get_catalog_service),  # noqa: B008
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
 ) -> BillerServiceResponse:
     """Update service metadata or activate/deactivate a service (FR-6 / US-08)."""
     try:
-        return await service.update_service(
-            biller_code,
-            service_code,
-            payload,
-            actor=actor,
-        )
+        async with session.begin():
+            return await service.update_service(
+                biller_code,
+                service_code,
+                payload,
+                actor=actor,
+            )
     except CatalogError as exc:
         _raise_http_for_catalog_error(exc)

@@ -135,6 +135,19 @@ class StateHistoryApiResponse(BaseModel):
     created_at: datetime
 
 
+def _build_state_history_items(detail: PaymentDetail) -> list[StateHistoryApiResponse]:
+    return [
+        StateHistoryApiResponse(
+            from_state=item.from_state,
+            to_state=item.to_state,
+            transition_event=item.transition_event,
+            reason=item.reason,
+            created_at=item.created_at,
+        )
+        for item in detail.state_history
+    ]
+
+
 class PaymentApiResponse(BaseModel):
     """Serialized payment status and breakdown in exact EGP strings."""
 
@@ -185,16 +198,27 @@ class PaymentApiResponse(BaseModel):
             updated_at=detail.updated_at,
             is_duplicate=detail.is_duplicate,
             in_progress=detail.in_progress,
-            state_history=[
-                StateHistoryApiResponse(
-                    from_state=item.from_state,
-                    to_state=item.to_state,
-                    transition_event=item.transition_event,
-                    reason=item.reason,
-                    created_at=item.created_at,
-                )
-                for item in detail.state_history
-            ],
+            state_history=_build_state_history_items(detail),
+        )
+
+
+class PaymentHistoryApiResponse(BaseModel):
+    """State-transition history response for a single payment."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    payment_reference: str
+    current_state: str
+    state_history: list[StateHistoryApiResponse] = Field(default_factory=list)
+
+    @classmethod
+    def from_detail(
+        cls, detail: PaymentDetail
+    ) -> PaymentHistoryApiResponse:
+        return cls(
+            payment_reference=detail.payment_reference,
+            current_state=detail.current_state.value,
+            state_history=_build_state_history_items(detail),
         )
 
 

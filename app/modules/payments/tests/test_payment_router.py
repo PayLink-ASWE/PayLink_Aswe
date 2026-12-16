@@ -7,9 +7,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.core.errors import register_exception_handlers
+from app.core.event_bus import get_shared_event_bus, reset_shared_event_bus
 from app.core.security import create_access_token
 from app.modules.biller_integration.port import BillerOutcome
 from app.modules.payments.router import (
+    get_event_bus,
     get_payment_service,
     get_wallet_lookup_service,
     router,
@@ -199,3 +201,43 @@ def test_payment_router_auth_inquiry_payment_idempotency_and_ownership() -> None
     )
     assert async_res.status_code == 202
     assert async_res.json()["current_state"] == "SentToBiller"
+
+    # 12. GET /api/v1/payments/{ref}/history returns lifecycle trail and enforces ownership
+    history_res = client.get(
+        f"/api/v1/payments/{ref}/history",
+        headers={"Authorization": f"Bearer {customer_token}"},
+    )
+    assert history_res.status_code == 200
+    assert history_res.json()["payment_reference"] == ref
+    assert history_res.json()["current_state"] == "Completed"
+    assert [step["to_state"] for step in history_res.json()["state_history"]] == [
+        "Initiated",
+        "FundsHeld",
+        "SentToBiller",
+        "Completed",
+    ]
+    assert (
+        client.get(
+            f"/api/v1/payments/{ref}/history",
+            headers={"Authorization": f"Bearer {other_customer_token}"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            "/api/v1/payments/PAY-DOES-NOT-EXIST/history",
+            headers={"Authorization": f"Bearer {customer_token}"},
+        ).status_code
+        == 404
+    )
+
+
+def test_get_event_bus_returns_shared_singleton() -> None:
+    reset_shared_event_bus()
+    try:
+        bus_a = get_event_bus()
+        bus_b = get_event_bus()
+        assert bus_a is bus_b
+        assert bus_a is get_shared_event_bus()
+    finally:
+        reset_shared_event_bus()
