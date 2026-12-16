@@ -20,10 +20,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from app.modules.biller_integration.adapters.aquaco import AquaCoAdapter
-from app.modules.biller_integration.adapters.electroco import ElectroCoAdapter
+from app.modules.biller_integration.adapters.electroco.v2 import (
+    ElectroCoAdapterConfig,
+    ElectroCoApiVersion,
+    build_electroco_adapter,
+)
 from app.modules.biller_integration.adapters.testbiller import TestBillerAdapter
 from app.modules.biller_integration.adapters.topupnet import TopUpNetAdapter
 from app.modules.biller_integration.factory import BillerAdapterFactory
@@ -32,7 +36,24 @@ from app.modules.biller_integration.port import BillerPort
 if TYPE_CHECKING:
     from app.core.config import Settings
 
-AdapterBuilder = Callable[[str, float], BillerPort]
+AdapterBuilder = Callable[["Settings", str, float], BillerPort]
+
+
+def _build_electroco(settings: Settings, base_url: str, timeout: float) -> BillerPort:
+    """Select the configured ElectroCo version inside the adapter package (T-27)."""
+    version = str(settings.electroco_api_version).strip().lower()
+    if version not in ("v1", "v2"):
+        raise ValueError(
+            "ELECTROCO_API_VERSION must be 'v1' or 'v2'; "
+            f"got {settings.electroco_api_version!r}."
+        )
+    return build_electroco_adapter(
+        ElectroCoAdapterConfig(
+            base_url=base_url,
+            version=cast(ElectroCoApiVersion, version),
+            timeout_seconds=timeout,
+        )
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,15 +70,12 @@ BUILTIN_ADAPTER_SPECS: tuple[BillerAdapterSpec, ...] = (
     BillerAdapterSpec(
         biller_code="ELECTROCO",
         base_url_setting="electroco_base_url",
-        build=lambda base_url, timeout: ElectroCoAdapter(
-            base_url=base_url,
-            timeout_seconds=timeout,
-        ),
+        build=_build_electroco,
     ),
     BillerAdapterSpec(
         biller_code="AQUACO",
         base_url_setting="aquaco_base_url",
-        build=lambda base_url, timeout: AquaCoAdapter(
+        build=lambda _settings, base_url, timeout: AquaCoAdapter(
             base_url=base_url,
             timeout_seconds=timeout,
         ),
@@ -65,7 +83,7 @@ BUILTIN_ADAPTER_SPECS: tuple[BillerAdapterSpec, ...] = (
     BillerAdapterSpec(
         biller_code="TOPUPNET",
         base_url_setting="topupnet_base_url",
-        build=lambda base_url, timeout: TopUpNetAdapter(
+        build=lambda _settings, base_url, timeout: TopUpNetAdapter(
             base_url=base_url,
             timeout_seconds=timeout,
         ),
@@ -73,7 +91,7 @@ BUILTIN_ADAPTER_SPECS: tuple[BillerAdapterSpec, ...] = (
     BillerAdapterSpec(
         biller_code="TESTBILLER",
         base_url_setting="testbiller_base_url",
-        build=lambda base_url, timeout: TestBillerAdapter(
+        build=lambda _settings, base_url, timeout: TestBillerAdapter(
             base_url=base_url,
             timeout_seconds=timeout,
         ),
@@ -104,6 +122,6 @@ def build_biller_adapter_factory(
                 continue
         else:
             base_url = getattr(settings, spec.base_url_setting)
-        adapters.append(spec.build(str(base_url), timeout))
+        adapters.append(spec.build(settings, str(base_url), timeout))
     adapters.extend(extra_adapters)
     return BillerAdapterFactory(adapters)

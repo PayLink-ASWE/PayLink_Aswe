@@ -219,22 +219,6 @@ class BillInquiryRequest(BaseModel):
     extra_fields: dict[str, str] = Field(default_factory=dict)
 
 
-class BillInquiryPathRequest(BaseModel):
-    """Body for the catalog-path inquiry alias (biller/service are in the path).
-
-    ``biller_code`` and ``service_code`` are optional duplicates so a client can
-    post the same body as ``POST /api/v1/payments/inquiry``. When supplied they
-    must match the path segments.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    customer_account_number: NonBlankStr
-    extra_fields: dict[str, str] = Field(default_factory=dict)
-    biller_code: NonBlankStr | None = None
-    service_code: NonBlankStr | None = None
-
-
 class BillInquiryResponse(BaseModel):
     """Normalized API response showing bill amount, service fee, and total in EGP."""
 
