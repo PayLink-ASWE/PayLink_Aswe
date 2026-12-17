@@ -3,10 +3,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.event_bus import InProcessEventBus
 from app.modules.biller_integration.factory import BillerAdapterFactory
 from app.modules.biller_integration.port import (
     BillerOutcome,
@@ -17,9 +24,13 @@ from app.modules.payments.domain import MAX_UNKNOWN_RETRIES
 from app.modules.payments.repository import (
     InMemoryTransactionManager,
     PaymentRepositoryProtocol,
+    SqlAlchemyPaymentRepository,
+    SqlAlchemyTransactionManager,
     TransactionManagerProtocol,
 )
 from app.modules.payments.states import PaymentStatus
+
+logger = logging.getLogger(__name__)
 
 # Student Brief §2.6: progressive re-query intervals for Unknown payments.
 DEFAULT_RETRY_DELAYS_SECONDS: tuple[int, ...] = (60, 300, 900)
@@ -212,3 +223,133 @@ class UnknownPaymentRetryWorker:
             final_state=PaymentStatus.UNKNOWN,
             exhausted=attempt_num >= self._schedule.max_retries,
         )
+
+
+PaymentHandlerFactory = Callable[..., PaymentResultPort]
+
+
+class UnknownPaymentRetryRunner:
+    """Background asyncio runner scheduling UnknownPaymentRetryWorker during app lifespan."""
+
+    def __init__(
+        self,
+        *,
+        session_factory: async_sessionmaker[AsyncSession],
+        biller_factory: BillerAdapterFactory,
+        event_bus: InProcessEventBus,
+        payment_service_factory: PaymentHandlerFactory | None = None,
+        poll_interval_seconds: float = 30.0,
+        schedule: RetrySchedule | None = None,
+        batch_limit: int = 100,
+    ) -> None:
+        if poll_interval_seconds <= 0:
+            raise ValueError("poll_interval_seconds must be positive.")
+        self._session_factory = session_factory
+        self._biller_factory = biller_factory
+        self._event_bus = event_bus
+        self._payment_service_factory = payment_service_factory
+        self._poll_interval_seconds = poll_interval_seconds
+        self._schedule = schedule or RetrySchedule()
+        self._batch_limit = batch_limit
+        self._task: asyncio.Task[None] | None = None
+        self._stop_event = asyncio.Event()
+
+    @property
+    def is_running(self) -> bool:
+        """Return True while the background retry polling task is active."""
+        return self._task is not None and not self._task.done()
+
+    def _build_handler(self, session: AsyncSession) -> PaymentResultPort:
+        if self._payment_service_factory is not None:
+            return self._payment_service_factory(
+                session,
+                biller_factory=self._biller_factory,
+                event_bus=self._event_bus,
+            )
+        from app.modules.payments.router import build_payment_service
+
+        return build_payment_service(
+            session,
+            biller_factory=self._biller_factory,
+            event_bus=self._event_bus,
+        )
+
+    async def run_once(
+        self,
+        *,
+        now: datetime | None = None,
+    ) -> list[UnknownRetryOutcome]:
+        """Poll for due Unknown payments and execute one retry pass using fresh DB sessions."""
+        current = (now or datetime.now(UTC)).astimezone(UTC)
+        async with self._session_factory() as read_session:
+            read_repo = SqlAlchemyPaymentRepository(read_session)
+            candidates = await read_repo.list_unknown_for_retry(
+                max_retries=self._schedule.max_retries,
+                limit=self._batch_limit,
+            )
+            due_references = [
+                loaded.aggregate.payment_reference
+                for loaded in candidates
+                if self._schedule.is_due(
+                    loaded.aggregate.updated_at,
+                    loaded.aggregate.retry_count,
+                    now=current,
+                )
+            ]
+
+        outcomes: list[UnknownRetryOutcome] = []
+        for payment_reference in due_references:
+            async with self._session_factory() as session:
+                repo = SqlAlchemyPaymentRepository(session)
+                tx_manager = SqlAlchemyTransactionManager(session)
+                handler = self._build_handler(session)
+                worker = UnknownPaymentRetryWorker(
+                    repository=repo,
+                    biller_factory=self._biller_factory,
+                    payment_handler=handler,
+                    tx_manager=tx_manager,
+                    schedule=self._schedule,
+                )
+                outcome = await worker.retry_payment(payment_reference, now=current)
+                if session.in_transaction():
+                    await session.commit()
+                if outcome is not None:
+                    outcomes.append(outcome)
+        return outcomes
+
+    async def _poll_loop(self) -> None:
+        while not self._stop_event.is_set():
+            try:
+                await asyncio.wait_for(
+                    self._stop_event.wait(),
+                    timeout=self._poll_interval_seconds,
+                )
+                break
+            except TimeoutError:
+                pass
+            try:
+                await self.run_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("UnknownPaymentRetryRunner tick failed.")
+
+    def start(self) -> None:
+        """Start the periodic retry polling task on the running asyncio loop."""
+        if self.is_running:
+            return
+        self._stop_event.clear()
+        self._task = asyncio.create_task(
+            self._poll_loop(),
+            name="unknown-payment-retry-runner",
+        )
+
+    async def stop(self) -> None:
+        """Signal the background retry polling task to stop and await clean shutdown."""
+        self._stop_event.set()
+        if self._task is None:
+            return
+        self._task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await self._task
+        self._task = None

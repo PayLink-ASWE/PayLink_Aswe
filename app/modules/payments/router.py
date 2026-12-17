@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.core.errors import AuthorizationError, DomainValidationError
-from app.core.event_bus import InProcessEventBus
+from app.core.event_bus import InProcessEventBus, get_shared_event_bus
 from app.core.money import Money
 from app.core.security import AuthenticatedActor, require_customer_or_agent
 from app.modules.accounts.repository import SqlAlchemyAccountsRepository
@@ -29,6 +29,7 @@ from app.modules.fraud.service import FraudService
 from app.modules.payments.contracts import (
     BillInquiryCommand,
     CreatePaymentCommand,
+    PaymentDetail,
     PaymentNotFoundError,
 )
 from app.modules.payments.repository import (
@@ -40,6 +41,7 @@ from app.modules.payments.schemas import (
     BillInquiryApiResponse,
     CreatePaymentApiRequest,
     PaymentApiResponse,
+    PaymentHistoryApiResponse,
     PaymentListApiResponse,
 )
 from app.modules.payments.states import PaymentStatus
@@ -59,16 +61,17 @@ def get_biller_adapter_factory() -> BillerAdapterFactory:
 
 
 def get_event_bus() -> InProcessEventBus:
-    """Provide domain event bus for payment outcome notifications."""
-    return InProcessEventBus()
+    """Provide the shared domain event bus for payment outcome notifications."""
+    return get_shared_event_bus()
 
 
-async def get_payment_service(
-    session: AsyncSession = Depends(get_db_session),  # noqa: B008
-    biller_factory: BillerAdapterFactory = Depends(get_biller_adapter_factory),  # noqa: B008
-    event_bus: InProcessEventBus = Depends(get_event_bus),  # noqa: B008
-) -> AsyncIterator[PaymentService]:
-    """Construct PaymentService wired with module ports sharing the request session."""
+def build_payment_service(
+    session: AsyncSession,
+    *,
+    biller_factory: BillerAdapterFactory,
+    event_bus: InProcessEventBus,
+) -> PaymentService:
+    """Construct PaymentService wired with module ports sharing the provided session."""
     settings = get_settings()
     audit_service = AuditService(AuditRepository(session))
     wallet_service = WalletService(
@@ -98,7 +101,7 @@ async def get_payment_service(
     )
     from app.modules.payments.service import PaymentService
 
-    service = PaymentService(
+    return PaymentService(
         repository=payment_repo,
         tx_manager=SqlAlchemyTransactionManager(session),
         catalog_port=catalog_service,
@@ -111,6 +114,19 @@ async def get_payment_service(
         event_bus=event_bus,
         biller_timeout_seconds=float(settings.biller_timeout_seconds),
         default_commission_rate=settings.agent_commission_rate,
+    )
+
+
+async def get_payment_service(
+    session: AsyncSession = Depends(get_db_session),  # noqa: B008
+    biller_factory: BillerAdapterFactory = Depends(get_biller_adapter_factory),  # noqa: B008
+    event_bus: InProcessEventBus = Depends(get_event_bus),  # noqa: B008
+) -> AsyncIterator[PaymentService]:
+    """Construct PaymentService wired with module ports sharing the request session."""
+    service = build_payment_service(
+        session,
+        biller_factory=biller_factory,
+        event_bus=event_bus,
     )
     yield service
     if session.in_transaction():
@@ -217,13 +233,11 @@ async def list_my_payments(
     )
 
 
-@router.get("/{payment_reference}", response_model=PaymentApiResponse)
-async def get_payment(
+async def _get_authorized_payment_detail(
     payment_reference: str,
-    actor: AuthenticatedActor = Depends(require_customer_or_agent),  # noqa: B008
-    service: PaymentService = Depends(get_payment_service),  # noqa: B008
-) -> PaymentApiResponse:
-    """Retrieve a single payment and its state history owned by the caller."""
+    actor: AuthenticatedActor,
+    service: PaymentService,
+) -> PaymentDetail:
     detail = await service.get_payment_by_reference(payment_reference)
     if detail is None:
         raise PaymentNotFoundError(
@@ -237,4 +251,26 @@ async def get_payment(
         raise AuthorizationError("You do not have access to this payment.")
     if actor.role == "AGENT" and detail.agent_id != actor.user_id:
         raise AuthorizationError("You do not have access to this payment.")
+    return detail
+
+
+@router.get("/{payment_reference}", response_model=PaymentApiResponse)
+async def get_payment(
+    payment_reference: str,
+    actor: AuthenticatedActor = Depends(require_customer_or_agent),  # noqa: B008
+    service: PaymentService = Depends(get_payment_service),  # noqa: B008
+) -> PaymentApiResponse:
+    """Retrieve a single payment and its state history owned by the caller."""
+    detail = await _get_authorized_payment_detail(payment_reference, actor, service)
     return PaymentApiResponse.from_detail(detail)
+
+
+@router.get("/{payment_reference}/history", response_model=PaymentHistoryApiResponse)
+async def get_payment_history(
+    payment_reference: str,
+    actor: AuthenticatedActor = Depends(require_customer_or_agent),  # noqa: B008
+    service: PaymentService = Depends(get_payment_service),  # noqa: B008
+) -> PaymentHistoryApiResponse:
+    """Retrieve the lifecycle state-transition history for a payment owned by the caller."""
+    detail = await _get_authorized_payment_detail(payment_reference, actor, service)
+    return PaymentHistoryApiResponse.from_detail(detail)
