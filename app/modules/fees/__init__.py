@@ -10,8 +10,18 @@ from app.modules.fees.contracts import (
     FeeRuleSpec,
     FeeStrategyType,
 )
-from app.modules.fees.repository import FeeRepositoryProtocol, SqlAlchemyFeeRepository
-from app.modules.fees.service import FeeService
+from app.modules.fees.repository import (
+    FeeRepositoryProtocol,
+    FeeRuleAdminRepositoryProtocol,
+    FeeRuleRecord,
+    SqlAlchemyFeeRepository,
+)
+from app.modules.fees.schemas import (
+    FeeRuleCreateRequest,
+    FeeRuleResponse,
+    FeeRuleUpdateRequest,
+)
+from app.modules.fees.service import FeeAdminActor, FeeAdminService, FeeService
 from app.modules.fees.strategies import (
     FeeStrategy,
     FeeStrategyRegistry,
@@ -24,13 +34,20 @@ from app.modules.fees.strategies import (
 )
 
 __all__ = [
+    "FeeAdminActor",
+    "FeeAdminService",
     "FeeConfigurationError",
     "FeePort",
     "FeeQuoteRequest",
     "FeeQuoteResult",
     "FeeRepositoryProtocol",
+    "FeeRuleAdminRepositoryProtocol",
+    "FeeRuleCreateRequest",
     "FeeRuleNotFoundError",
+    "FeeRuleRecord",
+    "FeeRuleResponse",
     "FeeRuleSpec",
+    "FeeRuleUpdateRequest",
     "FeeService",
     "FeeStrategy",
     "FeeStrategyRegistry",

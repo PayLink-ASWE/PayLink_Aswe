@@ -178,8 +178,11 @@ class BillerServiceEntity:
                     raise ServiceInputValidationError(
                         f"Missing required field '{spec.field_key}'."
                     )
+                else:
+                    value = None
             if (
                 value is not None
+                and str(value).strip()
                 and spec.regex_pattern
                 and not re.fullmatch(spec.regex_pattern, str(value).strip())
             ):

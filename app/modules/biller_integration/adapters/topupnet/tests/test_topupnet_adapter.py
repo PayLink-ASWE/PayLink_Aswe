@@ -23,6 +23,10 @@ from app.modules.biller_integration.adapters.topupnet import (
     UnconfiguredCallbackVerifier,
 )
 from app.modules.biller_integration.mocks.topupnet import app as topupnet_mock_app
+from app.modules.biller_integration.mocks.topupnet.main import (
+    configure_mock,
+    reset_mock,
+)
 
 
 def test_topupnet_adapter_works_against_async_mock_service_and_factory() -> None:
@@ -64,6 +68,101 @@ def test_topupnet_adapter_works_against_async_mock_service_and_factory() -> None
             assert status_res.outcome is BillerOutcome.COMPLETED
         finally:
             await adapter.aclose()
+
+    asyncio.run(_run())
+
+    assert isinstance(adapter._signature_verifier, UnconfiguredCallbackVerifier)
+    with pytest.raises(CallbackVerificationError):
+        adapter.parse_callback(b"{}", {})
+
+
+def test_topupnet_inquire_false_is_payable_and_mock_modes() -> None:
+    transport = httpx.ASGITransport(app=topupnet_mock_app)
+
+    async def _run() -> None:
+        try:
+            configure_mock(
+                mode="refused",
+                error_code="SUBSCRIBER_BARRED",
+                reason="Prepaid line suspended",
+            )
+            adapter = TopUpNetAdapter(
+                base_url="http://topupnet.mock",
+                transport=transport,
+                timeout_seconds=1.0,
+            )
+            try:
+                inq = await adapter.inquire(
+                    BillerInquiryRequest(
+                        biller_code="TOPUPNET",
+                        service_code="PREPAID_TOPUP",
+                        customer_account_number="01012345678",
+                    )
+                )
+                assert inq.is_payable is False
+                assert inq.bill_amount == Decimal("0.00")
+                assert inq.reason == "Prepaid line suspended"
+
+                pay_res = await adapter.pay(
+                    BillerPaymentRequest(
+                        payment_reference="PAY-TUN-REF",
+                        biller_code="TOPUPNET",
+                        service_code="PREPAID_TOPUP",
+                        customer_account_number="01012345678",
+                        bill_amount=Decimal("50.00"),
+                        idempotency_key="idem-tun-ref",
+                    )
+                )
+                assert pay_res.outcome is BillerOutcome.FAILED
+                assert pay_res.error_code == "SUBSCRIBER_BARRED"
+            finally:
+                await adapter.aclose()
+
+            configure_mock(mode="error", error_status_code=503, reason="Gateway down")
+            adapter = TopUpNetAdapter(
+                base_url="http://topupnet.mock",
+                transport=transport,
+                timeout_seconds=1.0,
+            )
+            try:
+                err_pay = await adapter.pay(
+                    BillerPaymentRequest(
+                        payment_reference="PAY-TUN-503",
+                        biller_code="TOPUPNET",
+                        service_code="PREPAID_TOPUP",
+                        customer_account_number="01012345678",
+                        bill_amount=Decimal("50.00"),
+                        idempotency_key="idem-tun-503",
+                    )
+                )
+                assert err_pay.outcome is BillerOutcome.UNKNOWN
+                assert err_pay.error_code == "HTTP_503"
+            finally:
+                await adapter.aclose()
+
+            configure_mock(mode="accepted", delay_seconds=0.30)
+            slow_adapter = TopUpNetAdapter(
+                base_url="http://topupnet.mock",
+                transport=transport,
+                timeout_seconds=0.05,
+            )
+            try:
+                timed_out = await slow_adapter.pay(
+                    BillerPaymentRequest(
+                        payment_reference="PAY-TUN-TO",
+                        biller_code="TOPUPNET",
+                        service_code="PREPAID_TOPUP",
+                        customer_account_number="01012345678",
+                        bill_amount=Decimal("50.00"),
+                        idempotency_key="idem-tun-to",
+                    )
+                )
+                assert timed_out.outcome is BillerOutcome.UNKNOWN
+                assert timed_out.error_code == "TIMEOUT"
+            finally:
+                await slow_adapter.aclose()
+        finally:
+            reset_mock()
 
     asyncio.run(_run())
 
@@ -185,10 +284,6 @@ def test_topupnet_adapter_handles_outcomes_timeouts_and_network_failures() -> No
             await adapter.aclose()
 
     asyncio.run(_run())
-
-    assert isinstance(adapter._signature_verifier, UnconfiguredCallbackVerifier)
-    with pytest.raises(CallbackVerificationError):
-        adapter.parse_callback(b"{}", {})
 
 
 def test_topupnet_adapter_raises_on_inquiry_network_failure() -> None:
