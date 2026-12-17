@@ -245,6 +245,28 @@ class SqlAlchemyCatalogRepository:
                 return biller, service
         return None
 
+    async def _flush_or_savepoint(self, *, add_model: object | None = None) -> None:
+        """Flush changes inside a savepoint when in an active transaction.
+
+        Using a savepoint prevents IntegrityError handling from rolling back an
+        outer ``async with session.begin():`` block while still keeping unit-test
+        session doubles (which do not implement ``in_transaction``) working.
+        """
+        in_tx = getattr(self._session, "in_transaction", None)
+        if callable(in_tx) and in_tx():
+            async with self._session.begin_nested():
+                if add_model is not None:
+                    self._session.add(add_model)
+                await self._session.flush()
+            return
+        if add_model is not None:
+            self._session.add(add_model)
+        try:
+            await self._session.flush()
+        except IntegrityError:
+            await self._session.rollback()
+            raise
+
     async def create_biller(
         self,
         *,
@@ -262,11 +284,9 @@ class SqlAlchemyCatalogRepository:
             protocol=protocol.value,
             status=status.value,
         )
-        self._session.add(model)
         try:
-            await self._session.flush()
+            await self._flush_or_savepoint(add_model=model)
         except IntegrityError as exc:
-            await self._session.rollback()
             if _is_unique_violation(exc):
                 raise DuplicateBillerError(
                     f"Biller {model.biller_code!r} already exists."
@@ -299,9 +319,8 @@ class SqlAlchemyCatalogRepository:
         if status is not None:
             model.status = status.value
         try:
-            await self._session.flush()
+            await self._flush_or_savepoint()
         except IntegrityError as exc:
-            await self._session.rollback()
             if _is_unique_violation(exc):
                 raise DuplicateBillerError(
                     f"Biller {model.biller_code!r} already exists."
@@ -336,11 +355,9 @@ class SqlAlchemyCatalogRepository:
             required_fields_spec=serialize_required_fields_spec(required_fields_spec),
             status=status.value,
         )
-        self._session.add(model)
         try:
-            await self._session.flush()
+            await self._flush_or_savepoint(add_model=model)
         except IntegrityError as exc:
-            await self._session.rollback()
             if _is_unique_violation(exc):
                 raise DuplicateServiceError(
                     f"Service {model.service_code!r} already exists for biller {biller.biller_code!r}."
@@ -390,9 +407,8 @@ class SqlAlchemyCatalogRepository:
         if status is not None:
             model.status = status.value
         try:
-            await self._session.flush()
+            await self._flush_or_savepoint()
         except IntegrityError as exc:
-            await self._session.rollback()
             if _is_unique_violation(exc):
                 raise DuplicateServiceError(
                     f"Service {normalized_svc!r} already exists for biller "

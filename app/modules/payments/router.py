@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
@@ -116,17 +117,20 @@ def build_payment_service(
     )
 
 
-def get_payment_service(
+async def get_payment_service(
     session: AsyncSession = Depends(get_db_session),  # noqa: B008
     biller_factory: BillerAdapterFactory = Depends(get_biller_adapter_factory),  # noqa: B008
     event_bus: InProcessEventBus = Depends(get_event_bus),  # noqa: B008
-) -> PaymentService:
+) -> AsyncIterator[PaymentService]:
     """Construct PaymentService wired with module ports sharing the request session."""
-    return build_payment_service(
+    service = build_payment_service(
         session,
         biller_factory=biller_factory,
         event_bus=event_bus,
     )
+    yield service
+    if session.in_transaction():
+        await session.commit()
 
 
 def get_wallet_lookup_service(

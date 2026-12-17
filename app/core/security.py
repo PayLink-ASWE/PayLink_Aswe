@@ -13,13 +13,16 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.errors import AuthenticationError, AuthorizationError
 
 _DEFAULT_DEV_SECRET = "paylink-dev-insecure-secret-change-in-production"
 _PBKDF2_PREFIX = "pbkdf2_sha256"
 _PBKDF2_ITERATIONS = 100_000
+
+_bearer_scheme = HTTPBearer(auto_error=False, scheme_name="BearerAuth")
 
 
 def _get_jwt_secret() -> str:
@@ -182,12 +185,15 @@ def extract_bearer_token(authorization: str | None) -> str:
 
 async def get_current_actor(
     request: Request,
-    authorization: str | None = Header(default=None, alias="Authorization"),
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),  # noqa: B008
 ) -> AuthenticatedActor:
     """FastAPI dependency returning the authenticated caller from Bearer JWT."""
-    token = extract_bearer_token(authorization)
+    if credentials is None or not credentials.credentials:
+        raise AuthenticationError("Missing Authorization header.")
+    if credentials.scheme.lower() != "bearer":
+        raise AuthenticationError("Authorization header must use Bearer scheme.")
     client_ip = request.client.host if request.client is not None else None
-    return decode_access_token(token, ip_address=client_ip)
+    return decode_access_token(credentials.credentials, ip_address=client_ip)
 
 
 def require_roles(

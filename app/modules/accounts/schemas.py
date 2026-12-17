@@ -5,7 +5,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from app.modules.accounts.contracts import UserStatus, VerificationLevel
+from app.modules.accounts.contracts import UserRole, UserStatus, VerificationLevel
 
 
 class RegisterCustomerRequest(BaseModel):
@@ -21,6 +21,30 @@ class VerifyCustomerRequest(BaseModel):
     """Request schema for POST /accounts/{id}/verify (FR-2)."""
 
     national_id: str = Field(min_length=14, max_length=14)
+
+
+class LoginRequest(BaseModel):
+    """Request schema for POST /accounts/login."""
+
+    identifier: str = Field(min_length=3, max_length=100)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class LoginUserResponse(BaseModel):
+    """Non-sensitive user summary returned after successful login."""
+
+    user_id: int
+    full_name: str
+    role: UserRole
+    status: UserStatus
+
+
+class LoginResponse(BaseModel):
+    """Response schema for POST /accounts/login."""
+
+    access_token: str
+    token_type: str = "Bearer"
+    user: LoginUserResponse
 
 
 class CustomerProfileResponse(BaseModel):

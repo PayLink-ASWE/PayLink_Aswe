@@ -10,6 +10,7 @@ from decimal import Decimal
 import httpx
 import pytest
 
+from app.core.config import Settings
 from app.core.money import FloatNotAllowedError, InvalidMoneyError, Money
 from app.modules.biller_integration import (
     BillerCallbackUnsupportedError,
@@ -30,6 +31,7 @@ from app.modules.biller_integration.adapters.electroco import (
     piasters_to_egp,
 )
 from app.modules.biller_integration.mocks.electroco import app as electroco_mock_app
+from app.modules.biller_integration.registry import build_biller_adapter_factory
 
 
 class _StubSigner:
@@ -162,3 +164,38 @@ def test_electroco_v1_regression_via_versioned_factory_remains_functional() -> N
             await adapter.aclose()
 
     asyncio.run(_run())
+
+
+def test_registry_selects_configured_electroco_version_and_v2_stays_fail_closed() -> None:
+    v1_factory = build_biller_adapter_factory(
+        Settings(_env_file=None, ELECTROCO_API_VERSION="v1")
+    )
+    assert isinstance(v1_factory.get_adapter("ELECTROCO"), ElectroCoAdapter)
+
+    v2_factory = build_biller_adapter_factory(
+        Settings(_env_file=None, ELECTROCO_API_VERSION="v2")
+    )
+    v2_adapter = v2_factory.get_adapter("ELECTROCO")
+    assert isinstance(v2_adapter, ElectroCoV2Adapter)
+
+    async def _run() -> None:
+        with pytest.raises(BillerIntegrationError, match="blocked"):
+            await v2_adapter.pay(
+                BillerPaymentRequest(
+                    payment_reference="PAY-V2-REG",
+                    biller_code="ELECTROCO",
+                    service_code="POSTPAID_ELECTRICITY",
+                    customer_account_number="1234567890",
+                    bill_amount=Decimal("250.00"),
+                    idempotency_key="idem-v2-reg",
+                )
+            )
+
+    asyncio.run(_run())
+
+
+def test_registry_rejects_unknown_electroco_version() -> None:
+    with pytest.raises(ValueError, match="ELECTROCO_API_VERSION"):
+        build_biller_adapter_factory(
+            Settings(_env_file=None, ELECTROCO_API_VERSION="v3")
+        )

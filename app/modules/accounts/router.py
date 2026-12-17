@@ -19,6 +19,9 @@ from app.modules.accounts.contracts import (
 from app.modules.accounts.repository import SqlAlchemyAccountsRepository
 from app.modules.accounts.schemas import (
     CustomerProfileResponse,
+    LoginRequest,
+    LoginResponse,
+    LoginUserResponse,
     RegisterCustomerRequest,
     VerifyCustomerRequest,
 )
@@ -127,4 +130,27 @@ async def verify_customer(
         kyc_verified_at=profile.kyc_verified_at,
         status=profile.status,
         blocked_until=profile.blocked_until,
+    )
+
+
+@router.post(
+    "/login",
+    response_model=LoginResponse,
+)
+async def login(
+    payload: LoginRequest,
+    session: AsyncSession = Depends(get_db_session), # noqa: B008
+) -> LoginResponse:
+    """Authenticate a registered account and return a Bearer access token."""
+    service = _build_accounts_service(session)
+    token, account = await service.authenticate(payload.identifier, payload.password)
+    return LoginResponse(
+        access_token=token,
+        token_type="Bearer",
+        user=LoginUserResponse(
+            user_id=account.user_id,
+            full_name=account.full_name,
+            role=account.role,
+            status=account.status,
+        ),
     )

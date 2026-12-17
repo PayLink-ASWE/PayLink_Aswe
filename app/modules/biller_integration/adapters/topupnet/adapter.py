@@ -31,6 +31,28 @@ from app.modules.biller_integration.port import (
 _DEFAULT_TIMEOUT_SECONDS = 10.0
 
 
+def _parse_is_payable(value: object, *, default: bool = True) -> bool:
+    """Safely parse provider is_payable flags without bool('false') pitfalls."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        if value in (0, 1):
+            return bool(value)
+        raise BillerIntegrationError(f"Invalid TopUpNet is_payable integer: {value!r}")
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"true", "1", "yes"}:
+            return True
+        if normalized in {"false", "0", "no"}:
+            return False
+        raise BillerIntegrationError(f"Invalid TopUpNet is_payable string: {value!r}")
+    raise BillerIntegrationError(
+        f"Unsupported TopUpNet is_payable type: {type(value).__name__}"
+    )
+
+
 @runtime_checkable
 class CallbackSignatureVerifier(Protocol):
     """Port for verifying incoming TopUpNet webhook signatures.
@@ -145,6 +167,39 @@ class TopUpNetAdapter(BillerPort):
                 reason=reason,
             )
 
+        is_payable = _parse_is_payable(data.get("is_payable"), default=True)
+        reason = str(data["reason"]) if data.get("reason") is not None else None
+        if not is_payable:
+            parsed_amount = Decimal("0.00")
+            if data.get("bill_amount") is not None:
+                try:
+                    parsed_amount = parse_egp_amount(data["bill_amount"])
+                except (TypeError, ValueError) as exc:
+                    raise BillerIntegrationError(
+                        f"TopUpNet inquiry response has invalid bill_amount: {exc}"
+                    ) from exc
+            return BillerInquiryResult(
+                biller_code=self.biller_code,
+                service_code=str(data.get("service_code") or request.service_code),
+                customer_account_number=str(
+                    data.get("customer_account_number") or request.customer_account_number
+                ),
+                bill_amount=parsed_amount,
+                currency=str(data.get("currency") or "EGP"),  # type: ignore[arg-type]
+                biller_reference=(
+                    str(data["biller_reference"])
+                    if data.get("biller_reference") is not None
+                    else None
+                ),
+                customer_name=(
+                    str(data["customer_name"])
+                    if data.get("customer_name") is not None
+                    else None
+                ),
+                is_payable=False,
+                reason=reason or "Inquiry rejected",
+            )
+
         try:
             amount = parse_egp_amount(data["bill_amount"])
         except (KeyError, TypeError, ValueError) as exc:
@@ -170,8 +225,8 @@ class TopUpNetAdapter(BillerPort):
                 if data.get("customer_name") is not None
                 else None
             ),
-            is_payable=bool(data.get("is_payable", True)),
-            reason=str(data["reason"]) if data.get("reason") is not None else None,
+            is_payable=True,
+            reason=reason,
         )
 
     async def pay(self, request: BillerPaymentRequest) -> BillerPaymentResult:

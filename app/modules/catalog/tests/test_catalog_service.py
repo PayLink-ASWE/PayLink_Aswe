@@ -615,3 +615,81 @@ def test_catalog_admin_and_query_routers() -> None:
     )
     assert disabled_res.status_code == 200
     assert client.get("/api/v1/billers/AQUACO/services/WATER_BILL").status_code == 503
+
+    # Admin inspection endpoints expose DISABLED billers/services too
+    admin_list = client.get("/api/v1/admin/billers")
+    assert admin_list.status_code == 200
+    assert len(admin_list.json()) == 1
+    assert admin_list.json()[0]["services"][0]["status"] == "DISABLED"
+
+    admin_detail = client.get("/api/v1/admin/billers/AQUACO")
+    assert admin_detail.status_code == 200
+    assert admin_detail.json()["biller"]["biller_code"] == "AQUACO"
+
+
+def test_optional_required_field_with_regex_allows_omission_and_validates_when_present() -> None:
+    svc = CatalogService(_InMemoryCatalogRepo())
+
+    async def _run() -> None:
+        await svc.create_biller(
+            BillerCreateRequest(
+                biller_code="ELECTROCO",
+                name="ElectroCo",
+                category="ELECTRICITY",
+                protocol=BillerProtocol.REST_JSON,
+                reason="Setup",
+            ),
+            actor=_admin(),
+        )
+        await svc.create_service(
+            "ELECTROCO",
+            BillerServiceCreateRequest(
+                service_code="POSTPAID_ELECTRICITY",
+                service_name="Electricity",
+                min_amount=Decimal("5.00"),
+                max_amount=Decimal("10000.00"),
+                required_fields_spec=[
+                    RequiredFieldSpec(
+                        field_key="meter_number",
+                        label="Meter Number",
+                        input_type="NUMERIC",
+                        required=True,
+                        regex_pattern=r"^\d{8,12}$",
+                    ),
+                    RequiredFieldSpec(
+                        field_key="building_code",
+                        label="Building Code",
+                        input_type="TEXT",
+                        required=False,
+                        regex_pattern=r"^[A-Z]{2}\d{2}$",
+                    ),
+                ],
+                reason="Service with optional field",
+            ),
+            actor=_admin(),
+        )
+
+        # Omitting optional building_code passes
+        await svc.validate_service_inputs(
+            "ELECTROCO",
+            "POSTPAID_ELECTRICITY",
+            "12345678",
+            extra_fields={"meter_number": "12345678"},
+        )
+        # Valid optional building_code passes
+        await svc.validate_service_inputs(
+            "ELECTROCO",
+            "POSTPAID_ELECTRICITY",
+            "12345678",
+            extra_fields={"meter_number": "12345678", "building_code": "AB12"},
+        )
+        # Invalid optional building_code fails regex check
+        with pytest.raises(ServiceInputValidationError):
+            await svc.validate_service_inputs(
+                "ELECTROCO",
+                "POSTPAID_ELECTRICITY",
+                "12345678",
+                extra_fields={"meter_number": "12345678", "building_code": "bad"},
+            )
+
+    asyncio.run(_run())

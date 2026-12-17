@@ -164,6 +164,36 @@ class CatalogService(CatalogQueryPort):
             raise BillerNotFoundError(f"Biller {biller_code!r} was not found.")
         return biller.to_response()
 
+    async def list_all_billers(
+        self,
+        *,
+        actor: CatalogActor,
+        category: str | None = None,
+    ) -> list[BillerCatalogSummary]:
+        """Return all billers and services (including DISABLED) for ADMIN inspection."""
+        self._require_admin(actor)
+        normalized_category = (
+            normalize_code(category) if category is not None and category.strip() else None
+        )
+        billers = await self._admin_repo().list_billers(
+            category=normalized_category,
+            active_only=False,
+        )
+        return [biller.to_catalog_summary(active_only=False) for biller in billers]
+
+    async def get_biller_summary_admin(
+        self,
+        biller_code: str,
+        *,
+        actor: CatalogActor,
+    ) -> BillerCatalogSummary:
+        """Return a biller and all its services (ACTIVE and DISABLED) for ADMIN."""
+        self._require_admin(actor)
+        biller = await self._repository.get_biller_by_code(biller_code)
+        if biller is None:
+            raise BillerNotFoundError(f"Biller {biller_code!r} was not found.")
+        return biller.to_catalog_summary(active_only=False)
+
     async def get_service(
         self,
         biller_code: str,
