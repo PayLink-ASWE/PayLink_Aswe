@@ -69,6 +69,20 @@ class AccountProfile:
 
 
 @dataclass(frozen=True, slots=True)
+class AuthCredentials:
+    """Internal authentication record including password hash."""
+
+    user_id: int
+    full_name: str
+    phone_number: str
+    email: str
+    role: UserRole
+    status: UserStatus
+    blocked_until: datetime | None
+    password_hash: str
+
+
+@dataclass(frozen=True, slots=True)
 class CustomerProfile:
     """Customer KYC tier and daily payment limit profile."""
 

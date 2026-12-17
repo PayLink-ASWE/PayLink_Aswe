@@ -12,6 +12,7 @@ from app.modules.accounts.contracts import (
     AccountProfile,
     AccountsPort,
     AgentProfile,
+    AuthCredentials,
     CustomerProfile,
     DuplicateAccountError,
     RegisterAgentInput,
@@ -30,6 +31,7 @@ class FakeAccountsRepository:
         self._users: dict[int, AccountProfile] = {}
         self._customers: dict[int, CustomerProfile] = {}
         self._agents: dict[int, AgentProfile] = {}
+        self._password_hashes: dict[int, str] = {}
         self._next_id = 1
 
     async def create_customer_user(
@@ -55,6 +57,7 @@ class FakeAccountsRepository:
             status=UserStatus.ACTIVE,
             blocked_until=None,
         )
+        self._password_hashes[uid] = password_hash
         cust = CustomerProfile(
             user_id=uid,
             verification_level=VerificationLevel.BASIC,
@@ -96,6 +99,7 @@ class FakeAccountsRepository:
             status=UserStatus.ACTIVE,
             blocked_until=None,
         )
+        self._password_hashes[uid] = password_hash
         agent = AgentProfile(
             user_id=uid,
             agency_name=agency_name,
@@ -123,6 +127,36 @@ class FakeAccountsRepository:
             if u.email == email:
                 return u
         raise AccountNotFoundError(f"User with email {email} not found.")
+
+    async def get_credentials_by_phone(self, phone_number: str):
+        for u in self._users.values():
+            if u.phone_number == phone_number:
+                return AuthCredentials(
+                    user_id=u.user_id,
+                    full_name=u.full_name,
+                    phone_number=u.phone_number,
+                    email=u.email,
+                    role=u.role,
+                    status=u.status,
+                    blocked_until=u.blocked_until,
+                    password_hash=self._password_hashes[u.user_id],
+                )
+        return None
+
+    async def get_credentials_by_email(self, email: str):
+        for u in self._users.values():
+            if u.email == email:
+                return AuthCredentials(
+                    user_id=u.user_id,
+                    full_name=u.full_name,
+                    phone_number=u.phone_number,
+                    email=u.email,
+                    role=u.role,
+                    status=u.status,
+                    blocked_until=u.blocked_until,
+                    password_hash=self._password_hashes[u.user_id],
+                )
+        return None
 
     async def get_customer(self, customer_id: int) -> CustomerProfile:
         if customer_id not in self._customers:

@@ -6,10 +6,13 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Protocol
 
+from app.core.errors import AuthenticationError
+from app.core.security import create_access_token, verify_password
 from app.modules.accounts.contracts import (
     AccountError,
     AccountProfile,
     AgentProfile,
+    AuthCredentials,
     CustomerProfile,
     RegisterAgentInput,
     RegisterCustomerInput,
@@ -92,6 +95,46 @@ class AccountsService:
     async def get_account_by_email(self, email: str) -> AccountProfile:
         normalized = validate_email(email)
         return await self._repo.get_user_by_email(normalized)
+
+    async def authenticate(
+        self,
+        identifier: str,
+        password: str,
+    ) -> tuple[str, AuthCredentials]:
+        """Authenticate by email or phone and return (token, credentials).
+
+        Raises AuthenticationError with a generic message on any credential or
+        account-status failure to avoid account enumeration.
+        """
+        normalized = identifier.strip()
+        credentials: AuthCredentials | None = None
+        if "@" in normalized:
+            try:
+                normalized = validate_email(normalized)
+            except AccountError:
+                raise AuthenticationError("Invalid credentials.") from None
+            credentials = await self._repo.get_credentials_by_email(normalized)
+        else:
+            try:
+                normalized = validate_phone_number(normalized)
+            except AccountError:
+                raise AuthenticationError("Invalid credentials.") from None
+            credentials = await self._repo.get_credentials_by_phone(normalized)
+
+        if credentials is None or not verify_password(password, credentials.password_hash):
+            raise AuthenticationError("Invalid credentials.")
+
+        if credentials.status != UserStatus.ACTIVE or evaluate_is_blocked(
+            credentials.status, credentials.blocked_until
+        ):
+            # Generic message avoids leaking account state.
+            raise AuthenticationError("Invalid credentials.")
+
+        token = create_access_token(
+            user_id=credentials.user_id,
+            role=credentials.role.value,
+        )
+        return token, credentials
 
     async def get_customer_profile(self, customer_id: int) -> CustomerProfile:
         return await self._repo.get_customer(customer_id)
