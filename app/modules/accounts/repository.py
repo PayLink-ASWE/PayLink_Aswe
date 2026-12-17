@@ -14,6 +14,7 @@ from app.modules.accounts.contracts import (
     AccountNotFoundError,
     AccountProfile,
     AgentProfile,
+    AuthCredentials,
     CustomerProfile,
     DuplicateAccountError,
     UserRole,
@@ -54,6 +55,10 @@ class AccountsRepositoryProtocol(Protocol):
     async def get_user_by_phone(self, phone_number: str) -> AccountProfile: ...
 
     async def get_user_by_email(self, email: str) -> AccountProfile: ...
+
+    async def get_credentials_by_phone(self, phone_number: str) -> AuthCredentials | None: ...
+
+    async def get_credentials_by_email(self, email: str) -> AuthCredentials | None: ...
 
     async def get_customer(self, customer_id: int) -> CustomerProfile: ...
 
@@ -118,6 +123,19 @@ class SqlAlchemyAccountsRepository:
             commission_rate=Decimal(agent.commission_rate),
             location_address=agent.location_address,
             status=UserStatus(user.status),
+        )
+
+    @staticmethod
+    def _to_auth_credentials(user: UserModel) -> AuthCredentials:
+        return AuthCredentials(
+            user_id=user.id,
+            full_name=user.full_name,
+            phone_number=user.phone_number,
+            email=user.email,
+            role=UserRole(user.role),
+            status=UserStatus(user.status),
+            blocked_until=user.blocked_until,
+            password_hash=user.password_hash,
         )
 
     async def create_customer_user(
@@ -211,6 +229,20 @@ class SqlAlchemyAccountsRepository:
         if user is None:
             raise AccountNotFoundError(f"User with email {email!r} not found.")
         return self._to_account_profile(user)
+
+    async def get_credentials_by_phone(self, phone_number: str) -> AuthCredentials | None:
+        stmt = select(UserModel).where(UserModel.phone_number == phone_number)
+        user = (await self._session.execute(stmt)).scalar_one_or_none()
+        if user is None:
+            return None
+        return self._to_auth_credentials(user)
+
+    async def get_credentials_by_email(self, email: str) -> AuthCredentials | None:
+        stmt = select(UserModel).where(UserModel.email == email)
+        user = (await self._session.execute(stmt)).scalar_one_or_none()
+        if user is None:
+            return None
+        return self._to_auth_credentials(user)
 
     async def get_customer(self, customer_id: int) -> CustomerProfile:
         stmt = (
