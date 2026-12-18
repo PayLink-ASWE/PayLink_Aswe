@@ -347,6 +347,7 @@ def _markdown(report: dict[str, Any]) -> str:
         f"- Ended: `{report['ended_at']}`",
         f"- Command: `{report['command']}`",
         f"- Git commit: `{report['git_commit'] or 'unavailable'}`",
+        f"- Client timeout (s): {report['client_timeout_seconds']}",
         (
             f"- Target: `{report['target']['biller_code']}/"
             f"{report['target']['service_code']}` (mock-backed)"
@@ -415,7 +416,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
 
     seed_info = await _ensure_catalog_seed()
     async with httpx.AsyncClient(
-        base_url=args.base_url, timeout=httpx.Timeout(15.0)
+        base_url=args.base_url, timeout=httpx.Timeout(args.timeout)
     ) as client:
         target = await _pick_target(client)
         tokens, user_ids = await _register_users(
@@ -494,6 +495,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         "base_url": args.base_url,
         "rate_per_second": rate,
         "duration_seconds": duration,
+        "client_timeout_seconds": args.timeout,
         "load_window_seconds": round(load_elapsed, 4),
         "users": args.users,
         "max_in_flight": max_in_flight,
@@ -537,12 +539,15 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--base-url", default=_DEFAULT_BASE_URL)
     parser.add_argument("--rate", type=float, default=100)
     parser.add_argument("--duration", type=float, default=60)
+    parser.add_argument("--timeout", type=float, default=15.0)
     parser.add_argument("--users", type=int, default=20)
     parser.add_argument("--max-in-flight", type=int, default=None)
     parser.add_argument("--output-dir", default=_DEFAULT_OUTPUT_DIR)
     args = parser.parse_args(argv)
     if args.rate <= 0 or args.duration <= 0 or args.users <= 0:
         parser.error("--rate, --duration and --users must be positive")
+    if args.timeout <= 0:
+        parser.error("--timeout must be positive")
     if args.max_in_flight is not None and args.max_in_flight <= 0:
         parser.error("--max-in-flight must be positive")
     return args

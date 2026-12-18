@@ -9,12 +9,46 @@ import pytest
 
 from scripts.load_test import (
     RequestOutcome,
+    _markdown,
+    _parse_args,
     aggregate_outcomes,
     body_class,
     group_errors,
     percentile,
     schedule_start_times,
 )
+
+
+def test_timeout_option_default_and_markdown_record() -> None:
+    assert _parse_args([]).timeout == 15.0
+    assert _parse_args(["--timeout", "45"]).timeout == 45.0
+    with pytest.raises(SystemExit):
+        _parse_args(["--timeout", "0"])
+
+    report: dict[str, object] = {
+        "started_at": "2026-01-01T00:00:00+00:00",
+        "ended_at": "2026-01-01T00:01:00+00:00",
+        "command": "load_test.py --timeout 45",
+        "git_commit": "abc1234",
+        "client_timeout_seconds": 45.0,
+        "target": {"biller_code": "ELECTROCO", "service_code": "ELECTRICITY"},
+        "planned_requests": 1,
+        "counts": {
+            "sent": 1,
+            "skipped_due_to_cap": 0,
+            "2xx": 1,
+            "4xx": 0,
+            "5xx": 0,
+            "timeouts": 0,
+            "errors": 0,
+        },
+        "success_rate_percent": 100.0,
+        "achieved_rate_per_second": 1.0,
+        "latency_seconds": {"p50": 0.1, "p95": 0.1, "p99": 0.1, "max": 0.1},
+        "error_groups": [],
+        "notes": [],
+    }
+    assert "- Client timeout (s): 45.0" in _markdown(report)
 
 
 def test_percentiles_use_nearest_rank() -> None:
