@@ -144,12 +144,34 @@ async def _ensure_admin_and_catalog(
 
         created_biller_ids: list[int] = []
         created_service_ids: list[int] = []
+        created_fee_rule_ids: list[int] = []
 
         catalog_specs = (
-            ("ELECTROCO", "ElectroCo", "ELECTRICITY", "POSTPAID_ELECTRICITY", "Postpaid"),
-            ("AQUACO", "AquaCo", "WATER", "WATER_BILL", "Water Bill"),
+            (
+                "ELECTROCO",
+                "ElectroCo",
+                "ELECTRICITY",
+                "REST_JSON",
+                "POSTPAID_ELECTRICITY",
+                "Postpaid Electricity",
+            ),
+            (
+                "AQUACO",
+                "AquaCo",
+                "WATER",
+                "SOAP_XML",
+                "WATER_BILL",
+                "Water Bill",
+            ),
         )
-        for biller_code, biller_name, category, service_code, service_name in catalog_specs:
+        for (
+            biller_code,
+            biller_name,
+            category,
+            protocol,
+            service_code,
+            service_name,
+        ) in catalog_specs:
             biller_id = (
                 await session.execute(
                     text("SELECT id FROM billers WHERE biller_code = :code"),
@@ -161,11 +183,16 @@ async def _ensure_admin_and_catalog(
                     await session.execute(
                         text(
                             "INSERT INTO billers "
-                            "(biller_code, name, category, status, integration_type) "
-                            "VALUES (:code, :name, :category, 'ACTIVE', 'REST_JSON') "
+                            "(biller_code, name, category, protocol, status) "
+                            "VALUES (:code, :name, :category, :protocol, 'ACTIVE') "
                             "RETURNING id"
                         ),
-                        {"code": biller_code, "name": biller_name, "category": category},
+                        {
+                            "code": biller_code,
+                            "name": biller_name,
+                            "category": category,
+                            "protocol": protocol,
+                        },
                     )
                 ).scalar_one()
                 created_biller_ids.append(int(biller_id))
@@ -184,8 +211,9 @@ async def _ensure_admin_and_catalog(
                     await session.execute(
                         text(
                             "INSERT INTO biller_services "
-                            "(biller_id, service_code, name, status) "
-                            "VALUES (:bid, :scode, :sname, 'ACTIVE') "
+                            "(biller_id, service_code, service_name, min_amount, "
+                            "max_amount, required_fields_spec, status) "
+                            "VALUES (:bid, :scode, :sname, 5.00, 10000.00, '[]', 'ACTIVE') "
                             "RETURNING id"
                         ),
                         {
@@ -197,11 +225,41 @@ async def _ensure_admin_and_catalog(
                 ).scalar_one()
                 created_service_ids.append(int(service_id))
 
+            active_rule_id = (
+                await session.execute(
+                    text(
+                        "SELECT id FROM fee_rules "
+                        "WHERE status = 'ACTIVE' "
+                        "AND ("
+                        "  (biller_id = :bid AND service_id = :sid) "
+                        "  OR (biller_id = :bid AND service_id IS NULL) "
+                        "  OR (biller_id IS NULL AND service_id IS NULL)"
+                        ") "
+                        "LIMIT 1"
+                    ),
+                    {"bid": int(biller_id), "sid": int(service_id)},
+                )
+            ).scalar_one_or_none()
+            if active_rule_id is None:
+                temp_rule_id = (
+                    await session.execute(
+                        text(
+                            "INSERT INTO fee_rules "
+                            "(biller_id, service_id, fee_type, fixed_amount, "
+                            "is_promotional, status) "
+                            "VALUES (:bid, NULL, 'FIXED', 2.50, false, 'ACTIVE') "
+                            "RETURNING id"
+                        ),
+                        {"bid": int(biller_id)},
+                    )
+                ).scalar_one()
+                created_fee_rule_ids.append(int(temp_rule_id))
+
         return _SeedTracker(
             admin_user_id=int(admin_user_id),
             created_biller_ids=created_biller_ids,
             created_service_ids=created_service_ids,
-            created_fee_rule_ids=[],
+            created_fee_rule_ids=created_fee_rule_ids,
             created_run_ids=[],
             payment_ids=[],
             payment_refs=[],
@@ -230,6 +288,47 @@ async def _cleanup(
                 {"rid": run_id},
             )
 
+        payment_ids = set(tracker.payment_ids or [])
+        if tracker.payment_refs:
+            found_ids = (
+                await session.execute(
+                    text(
+                        "SELECT id FROM payments "
+                        "WHERE payment_reference = ANY(:refs)"
+                    ),
+                    {"refs": tracker.payment_refs},
+                )
+            ).scalars().all()
+            payment_ids.update(int(pid) for pid in found_ids)
+        ordered_payment_ids = sorted(payment_ids)
+
+        for pref in tracker.payment_refs or []:
+            await session.execute(
+                text(
+                    "DELETE FROM audit_log "
+                    "WHERE entity_name = 'payment' AND entity_id = :pref"
+                ),
+                {"pref": pref},
+            )
+
+        if ordered_payment_ids:
+            await session.execute(
+                text("DELETE FROM notifications WHERE payment_id = ANY(:pids)"),
+                {"pids": ordered_payment_ids},
+            )
+            await session.execute(
+                text("DELETE FROM payment_state_history WHERE payment_id = ANY(:pids)"),
+                {"pids": ordered_payment_ids},
+            )
+            await session.execute(
+                text("DELETE FROM ledger_entries WHERE payment_id = ANY(:pids)"),
+                {"pids": ordered_payment_ids},
+            )
+            await session.execute(
+                text("DELETE FROM payments WHERE id = ANY(:pids)"),
+                {"pids": ordered_payment_ids},
+            )
+
         for rule_id in tracker.created_fee_rule_ids or []:
             await session.execute(
                 text(
@@ -241,33 +340,6 @@ async def _cleanup(
             await session.execute(
                 text("DELETE FROM fee_rules WHERE id = :rid"),
                 {"rid": rule_id},
-            )
-
-        for pref in tracker.payment_refs or []:
-            await session.execute(
-                text(
-                    "DELETE FROM audit_log "
-                    "WHERE entity_name = 'payment' AND entity_id = :pref"
-                ),
-                {"pref": pref},
-            )
-
-        if tracker.payment_ids:
-            await session.execute(
-                text("DELETE FROM notifications WHERE payment_id = ANY(:pids)"),
-                {"pids": tracker.payment_ids},
-            )
-            await session.execute(
-                text("DELETE FROM payment_state_history WHERE payment_id = ANY(:pids)"),
-                {"pids": tracker.payment_ids},
-            )
-            await session.execute(
-                text("DELETE FROM ledger_entries WHERE payment_id = ANY(:pids)"),
-                {"pids": tracker.payment_ids},
-            )
-            await session.execute(
-                text("DELETE FROM payments WHERE id = ANY(:pids)"),
-                {"pids": tracker.payment_ids},
             )
 
         if tracker.wallet_id is not None:
@@ -288,6 +360,10 @@ async def _cleanup(
             )
 
         if tracker.customer_user_id is not None:
+            await session.execute(
+                text("DELETE FROM notifications WHERE user_id = :uid"),
+                {"uid": tracker.customer_user_id},
+            )
             await session.execute(
                 text(
                     "DELETE FROM audit_log "
