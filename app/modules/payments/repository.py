@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy.orm.session import SessionTransactionOrigin
 
 from app.core.money import Money
 from app.modules.catalog.models import BillerModel, BillerServiceModel
@@ -98,6 +99,32 @@ class SqlAlchemyTransactionManager:
 
     @asynccontextmanager
     async def atomic(self) -> AsyncIterator[None]:
+        """Run a block inside a COMMIT/ROLLBACK boundary (or SAVEPOINT if nested).
+
+        Warning: writes made on an autobegun session before the first
+        ``atomic()`` block are discarded by design (rolled back so each phase
+        starts a clean, short transaction). Perform reads only before
+        ``atomic()``.
+        """
+        # Check at the start of every phase: reads performed before a phase can
+        # autobegin a transaction on the shared request session.  Leaving that
+        # outer transaction open would turn this phase into a SAVEPOINT and keep
+        # row locks held until the response finishes (including the biller HTTP
+        # await).  Close only an *autobegun* read transaction; never disturb a
+        # caller's explicit `session.begin()` (used by integration tests), which
+        # we must preserve as a SAVEPOINT boundary instead.
+        sync_session = getattr(self._session, "sync_session", None)
+        sync_tx = (
+            getattr(sync_session, "_transaction", None)
+            if sync_session is not None
+            else None
+        )
+        if (
+            self._session.in_transaction()
+            and sync_tx is not None
+            and sync_tx.origin is SessionTransactionOrigin.AUTOBEGIN
+        ):
+            await self._session.rollback()
         if self._session.in_transaction():
             async with self._session.begin_nested():
                 yield
@@ -127,6 +154,8 @@ class PaymentRepositoryProtocol(
         biller_code: str,
         service_code: str,
     ) -> tuple[int, int]: ...
+
+    async def lock_wallets(self, wallet_ids: list[int]) -> None: ...
 
     async def create_payment(
         self,
@@ -180,6 +209,25 @@ class SqlAlchemyPaymentRepository:
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def lock_wallets(self, wallet_ids: list[int]) -> None:
+        """Lock wallet rows in ascending id order before any payment/ledger insert.
+
+        A payment INSERT takes a FOR KEY SHARE lock on the wallet (FK check);
+        taking FOR UPDATE afterwards can deadlock against a concurrent payment
+        doing the same.  Acquiring FOR UPDATE first, in a globally consistent
+        order, removes that lock-upgrade cycle.
+        """
+        ordered = sorted(set(wallet_ids))
+        if not ordered:
+            return
+        stmt = (
+            select(WalletModel.id)
+            .where(WalletModel.id.in_(ordered))
+            .order_by(WalletModel.id)
+            .with_for_update()
+        )
+        await self._session.execute(stmt)
 
     async def resolve_catalog_ids(
         self,
@@ -564,6 +612,9 @@ class InMemoryPaymentRepository:
             biller_id,
             service_id,
         )
+
+    async def lock_wallets(self, wallet_ids: list[int]) -> None:
+        return None
 
     async def resolve_catalog_ids(
         self,

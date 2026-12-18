@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import random
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -44,6 +47,7 @@ from app.modules.payments.schemas import (
     PaymentHistoryApiResponse,
     PaymentListApiResponse,
 )
+from app.modules.payments.service import biller_call_started
 from app.modules.payments.states import PaymentStatus
 from app.modules.wallet.repository import SqlAlchemyWalletRepository
 from app.modules.wallet.service import WalletService
@@ -185,21 +189,37 @@ async def pay_bill(
         target_customer_id = payload.customer_user_id or actor.user_id
         agent_id = None
 
-    detail = await service.pay_bill(
-        CreatePaymentCommand(
-            actor_user_id=actor.user_id,
-            actor_role=actor.role,
-            customer_user_id=target_customer_id,
-            idempotency_key=idempotency_key,
-            biller_code=payload.biller_code,
-            service_code=payload.service_code,
-            customer_account_number=payload.customer_account_number,
-            bill_amount=Money.from_value(payload.bill_amount),
-            extra_fields=payload.extra_fields,
-            agent_id=agent_id,
-            callback_url=payload.callback_url,
-        )
+    command = CreatePaymentCommand(
+        actor_user_id=actor.user_id,
+        actor_role=actor.role,
+        customer_user_id=target_customer_id,
+        idempotency_key=idempotency_key,
+        biller_code=payload.biller_code,
+        service_code=payload.service_code,
+        customer_account_number=payload.customer_account_number,
+        bill_amount=Money.from_value(payload.bill_amount),
+        extra_fields=payload.extra_fields,
+        agent_id=agent_id,
+        callback_url=payload.callback_url,
     )
+
+    # STEP 2: a deadlock/serialization failure before the biller call is safe to
+    # retry -- the rolled-back attempt never charged the customer, and pay_bill's
+    # idempotency recheck returns an existing payment if a racer won.  Never
+    # retry after dispatch: that could charge the same biller twice.
+    for attempt in range(3):
+        try:
+            detail = await service.pay_bill(command)
+            break
+        except DBAPIError as exc:
+            sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
+            if (
+                sqlstate not in {"40P01", "40001"}
+                or attempt == 2
+                or biller_call_started()
+            ):
+                raise
+            await asyncio.sleep(random.uniform(0.01, 0.05) * (attempt + 1))
 
     if detail.is_duplicate:
         response.status_code = status.HTTP_200_OK
