@@ -24,7 +24,7 @@ services:
   app:
     build: .
     # Apply schema migrations before uvicorn starts accepting requests.
-    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4"]
     ports:
       - "8000:8000"
     environment:
@@ -33,6 +33,11 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-paylink}
       POSTGRES_USER: ${POSTGRES_USER:-paylink}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-paylink}
+      # Per-worker pool: 4 workers * (10 + 5) = 60 connections, below the
+      # database's max_connections (100), leaving headroom for mocks/recovery.
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-5}
+      DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-30}
       ELECTROCO_BASE_URL: ${ELECTROCO_BASE_URL:-http://electroco:8001}
       AQUACO_BASE_URL: ${AQUACO_BASE_URL:-http://aquaco:8002}
       TOPUPNET_BASE_URL: ${TOPUPNET_BASE_URL:-http://topupnet:8003}

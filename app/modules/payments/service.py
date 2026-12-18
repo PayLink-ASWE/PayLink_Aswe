@@ -4,10 +4,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core import database
 from app.core.errors import AuthorizationError, DomainValidationError
 from app.core.event_bus import (
     DomainEvent,
@@ -23,6 +28,8 @@ from app.modules.accounts.contracts import (
     UserStatus,
 )
 from app.modules.audit.contracts import AuditPort
+from app.modules.audit.repository import AuditRepository
+from app.modules.audit.service import AuditService
 from app.modules.biller_integration.factory import (
     BillerAdapterFactory,
     UnknownBillerError,
@@ -78,6 +85,7 @@ from app.modules.payments.repository import (
     InMemoryTransactionManager,
     LoadedPayment,
     PaymentRepositoryProtocol,
+    SqlAlchemyPaymentRepository,
     TransactionManagerProtocol,
 )
 from app.modules.payments.states import TERMINAL_STATES, PaymentStatus
@@ -88,6 +96,18 @@ from app.modules.wallet.contracts import (
     WalletNotFoundError,
     WalletPort,
 )
+
+logger = logging.getLogger(__name__)
+
+# Tracks whether the current request has already dispatched to the biller.
+# Deadlock/serialization retries are only safe before that point: retrying after
+# an external charge could bill the customer twice.
+_BILLER_CALLED: ContextVar[bool] = ContextVar("paylink_biller_called", default=False)
+
+
+def biller_call_started() -> bool:
+    """Return True once the current request has dispatched to an external biller."""
+    return _BILLER_CALLED.get()
 
 
 class PaymentService(PaymentCommandPort, PaymentQueryPort, PaymentResultPort):
@@ -108,6 +128,7 @@ class PaymentService(PaymentCommandPort, PaymentQueryPort, PaymentResultPort):
         fraud_port: FraudPort,
         audit_port: AuditPort | None = None,
         event_bus: InProcessEventBus | None = None,
+        session_factory: async_sessionmaker[AsyncSession] | None = None,
         biller_timeout_seconds: float = 10.0,
         default_commission_rate: Decimal = DEFAULT_COMMISSION_RATE,
     ) -> None:
@@ -121,8 +142,99 @@ class PaymentService(PaymentCommandPort, PaymentQueryPort, PaymentResultPort):
         self._fraud = fraud_port
         self._audit = audit_port
         self._event_bus = event_bus
+        self._session_factory = session_factory
         self._biller_timeout = biller_timeout_seconds
         self._default_commission_rate = default_commission_rate
+
+    @staticmethod
+    def _ordered_wallet_ids(
+        customer_wallet_id: int,
+        agent_wallet_id: int | None = None,
+    ) -> list[int]:
+        """Return distinct wallet IDs sorted ascending for deadlock-free locking."""
+        if agent_wallet_id is None:
+            return [customer_wallet_id]
+        return sorted({customer_wallet_id, agent_wallet_id})
+
+    async def _resolve_wallet_ids_for_payment(
+        self,
+        agg: PaymentAggregate,
+        *,
+        require_agent_wallet: bool = True,
+    ) -> list[int]:
+        agent_wallet_id: int | None = None
+        if agg.agent_id is not None:
+            try:
+                agent_wallet_id = (
+                    await self._wallet.get_wallet_by_user_id(agg.agent_id)
+                ).wallet_id
+            except WalletNotFoundError:
+                if require_agent_wallet:
+                    raise
+        return self._ordered_wallet_ids(agg.wallet_id, agent_wallet_id)
+
+    async def _recover_post_dispatch_to_unknown(
+        self,
+        payment_reference: str,
+        *,
+        reason: str,
+    ) -> None:
+        """Best-effort move an interrupted post-dispatch payment to Unknown without refunding."""
+        try:
+            if (
+                isinstance(self._repo, SqlAlchemyPaymentRepository)
+                or self._session_factory is not None
+            ):
+                factory = self._session_factory or database.get_session_factory()
+                async with factory() as recovery_session:
+                    recovery_repo = SqlAlchemyPaymentRepository(recovery_session)
+                    recovery_audit = AuditService(AuditRepository(recovery_session))
+                    async with recovery_session.begin():
+                        loaded = await recovery_repo.get_by_reference(
+                            payment_reference,
+                            for_update=True,
+                        )
+                        if loaded is None:
+                            return
+                        agg = loaded.aggregate
+                        if agg.current_state is not PaymentStatus.SENT_TO_BILLER:
+                            return
+                        agg.mark_unknown(reason, now=datetime.now(UTC))
+                        loaded = await recovery_repo.save_updates(agg)
+                        await recovery_audit.record(
+                            actor_id=loaded.customer_user_id,
+                            actor_role="SYSTEM",
+                            action="PAYMENT_UNKNOWN",
+                            entity_name="payment",
+                            entity_id=agg.payment_reference,
+                            change_details=reason,
+                        )
+                return
+
+            async with self._tx.atomic():
+                loaded = await self._repo.get_by_reference(
+                    payment_reference,
+                    for_update=True,
+                )
+                if loaded is None:
+                    return
+                agg = loaded.aggregate
+                if agg.current_state is not PaymentStatus.SENT_TO_BILLER:
+                    return
+                agg.mark_unknown(reason, now=datetime.now(UTC))
+                await self._repo.save_updates(agg)
+                await self._record_audit(
+                    actor_id=loaded.customer_user_id,
+                    actor_role="SYSTEM",
+                    action="PAYMENT_UNKNOWN",
+                    payment_reference=agg.payment_reference,
+                    details=reason,
+                )
+        except Exception:
+            logger.exception(
+                "Failed to transition post-dispatch interrupted payment payment_reference=%s to Unknown",
+                payment_reference,
+            )
 
     async def _resolve_biller_category(self, biller_code: str) -> str:
         norm_code = biller_code.strip().upper()
@@ -307,6 +419,7 @@ class PaymentService(PaymentCommandPort, PaymentQueryPort, PaymentResultPort):
 
     async def pay_bill(self, command: CreatePaymentCommand) -> PaymentDetail:
         """Execute end-to-end two-phase bill payment with idempotency (FR-9..FR-14)."""
+        _BILLER_CALLED.set(False)
         idem_key = validate_idempotency_key(command.idempotency_key)
         biller_code = command.biller_code.strip().upper()
         service_code = command.service_code.strip().upper()
@@ -316,6 +429,7 @@ class PaymentService(PaymentCommandPort, PaymentQueryPort, PaymentResultPort):
 
         # Authorization & Agent validation
         agent_id = command.agent_id
+        agent_wallet_id: int | None = None
         commission_rate = self._default_commission_rate
         if actor_role == "CUSTOMER":
             if command.customer_user_id != command.actor_user_id:
@@ -335,7 +449,9 @@ class PaymentService(PaymentCommandPort, PaymentQueryPort, PaymentResultPort):
             agent_id = resolved_agent_id
             try:
                 agent_profile = await self._accounts.get_agent_profile(agent_id)
-                await self._wallet.get_wallet_by_user_id(agent_id)
+                agent_wallet_id = (
+                    await self._wallet.get_wallet_by_user_id(agent_id)
+                ).wallet_id
             except (AccountNotFoundError, WalletNotFoundError) as exc:
                 raise PaymentNotFoundError(str(exc)) from exc
             if agent_profile.status != UserStatus.ACTIVE:
@@ -412,12 +528,19 @@ class PaymentService(PaymentCommandPort, PaymentQueryPort, PaymentResultPort):
         total_amount = Money.from_value(fee_quote.total_amount)
         payment_ref = generate_payment_reference(now=now)
 
-        # Phase 1: Atomic DB transaction for Initiated -> FundsHeld (or Rejected)
+        # Phase 1 + 2: Single atomic DB transaction for Initiated -> FundsHeld -> SentToBiller (or Rejected)
         rejection_to_raise: Exception | None = None
-        held_loaded: LoadedPayment | None = None
+        dispatched: LoadedPayment | None = None
 
         try:
             async with self._tx.atomic():
+                # Acquire wallet row locks in ascending ID order before any payment/ledger insert.
+                wallet_ids = self._ordered_wallet_ids(
+                    customer_wallet.wallet_id,
+                    agent_wallet_id,
+                )
+                await self._repo.lock_wallets(wallet_ids)
+
                 # Re-check inside transaction in case of concurrent submission
                 raced_loaded = await self._repo.get_by_idempotency_key(idem_key)
                 if raced_loaded is not None:
@@ -545,13 +668,21 @@ class PaymentService(PaymentCommandPort, PaymentQueryPort, PaymentResultPort):
                         )
                     else:
                         agg.hold_funds(now=now)
-                        held_loaded = await self._repo.save_updates(agg)
+                        agg.dispatch_to_biller(now=now)
+                        dispatched = await self._repo.save_updates(agg)
                         await self._record_audit(
                             actor_id=command.actor_user_id,
                             actor_role=actor_role,
                             action="PAYMENT_FUNDS_HELD",
                             payment_reference=agg.payment_reference,
                             details=f"held_amount={agg.total_amount.to_str()}",
+                        )
+                        await self._record_audit(
+                            actor_id=command.actor_user_id,
+                            actor_role=actor_role,
+                            action="PAYMENT_SENT_TO_BILLER",
+                            payment_reference=agg.payment_reference,
+                            details=f"biller={biller_code} service={service_code}",
                         )
         except DuplicateIdempotencyKeyError:
             raced_loaded = await self._repo.get_by_idempotency_key(idem_key)
@@ -564,57 +695,74 @@ class PaymentService(PaymentCommandPort, PaymentQueryPort, PaymentResultPort):
 
         if rejection_to_raise is not None:
             raise rejection_to_raise
-        assert held_loaded is not None
+        assert dispatched is not None
 
-        # Phase 2: Transition FundsHeld -> SentToBiller and commit BEFORE external I/O
-        async with self._tx.atomic():
-            locked = await self._repo.get_by_reference(
-                held_loaded.aggregate.payment_reference,
-                for_update=True,
+        # Call external biller outside any DB transaction/lock (ADR-003).
+        # If any unexpected error or cancellation happens after dispatch commit
+        # and before a result is committed, best-effort move to Unknown while
+        # preserving the hold and never auto-refunding.
+        result_applied = False
+        try:
+            biller_result = await self._call_biller_adapter(
+                dispatched.aggregate,
+                idempotency_key=idem_key,
+                callback_url=command.callback_url,
+                now=now,
             )
-            assert locked is not None
-            locked.aggregate.dispatch_to_biller(now=now)
-            dispatched = await self._repo.save_updates(locked.aggregate)
 
-        # Call external biller outside any DB transaction/lock (ADR-003)
-        biller_result = await self._call_biller_adapter(
-            dispatched.aggregate,
-            idempotency_key=idem_key,
-            callback_url=command.callback_url,
-            now=now,
-        )
-
-        # Phase 3: Apply provider outcome atomically
-        if biller_result.outcome is BillerOutcome.ACCEPTED:
-            async with self._tx.atomic():
-                locked_accepted = await self._repo.get_by_reference(
-                    dispatched.aggregate.payment_reference,
-                    for_update=True,
+            # Phase 3: Apply provider outcome atomically
+            if biller_result.outcome is BillerOutcome.ACCEPTED:
+                async with self._tx.atomic():
+                    locked_accepted = await self._repo.get_by_reference(
+                        dispatched.aggregate.payment_reference,
+                        for_update=True,
+                    )
+                    assert locked_accepted is not None
+                    if (
+                        biller_result.provider_reference
+                        and not locked_accepted.aggregate.biller_reference
+                    ):
+                        locked_accepted.aggregate.biller_reference = (
+                            biller_result.provider_reference.strip()
+                        )
+                        locked_accepted.aggregate.updated_at = now
+                        locked_accepted = await self._repo.save_updates(
+                            locked_accepted.aggregate
+                        )
+                result_applied = True
+                self._emit_outcome_event(
+                    locked_accepted.aggregate,
+                    customer_user_id=locked_accepted.customer_user_id,
+                    occurred_at=now,
                 )
-                assert locked_accepted is not None
-                if (
-                    biller_result.provider_reference
-                    and not locked_accepted.aggregate.biller_reference
-                ):
-                    locked_accepted.aggregate.biller_reference = (
-                        biller_result.provider_reference.strip()
-                    )
-                    locked_accepted.aggregate.updated_at = now
-                    locked_accepted = await self._repo.save_updates(
-                        locked_accepted.aggregate
-                    )
-            self._emit_outcome_event(
-                locked_accepted.aggregate,
-                customer_user_id=locked_accepted.customer_user_id,
-                occurred_at=now,
-            )
-            return locked_accepted.to_detail()
+                return locked_accepted.to_detail()
 
-        _, updated_loaded = await self._apply_provider_result_internal(
-            biller_result,
-            now=now,
-        )
-        return updated_loaded.to_detail()
+            _, updated_loaded = await self._apply_provider_result_internal(
+                biller_result,
+                now=now,
+            )
+            result_applied = True
+            return updated_loaded.to_detail()
+        except BaseException as exc:
+            if not result_applied:
+                recovery_reason = (
+                    "Payment cancelled after biller dispatch"
+                    if isinstance(exc, asyncio.CancelledError)
+                    else f"Unexpected post-dispatch failure: {type(exc).__name__}: {exc}"
+                )
+                recovery_task = asyncio.create_task(
+                    self._recover_post_dispatch_to_unknown(
+                        dispatched.aggregate.payment_reference,
+                        reason=recovery_reason,
+                    )
+                )
+                try:
+                    await asyncio.shield(recovery_task)
+                except BaseException:  # noqa: BLE001
+                    recovery_task.add_done_callback(
+                        lambda t: t.exception() if not t.cancelled() else None
+                    )
+            raise
 
     async def _call_biller_adapter(
         self,
@@ -624,6 +772,7 @@ class PaymentService(PaymentCommandPort, PaymentQueryPort, PaymentResultPort):
         callback_url: str | None,
         now: datetime,
     ) -> BillerPaymentResult:
+        _BILLER_CALLED.set(True)
         try:
             adapter = self._biller_factory.get_adapter(agg.biller_code)
         except UnknownBillerError as exc:
@@ -687,7 +836,18 @@ class PaymentService(PaymentCommandPort, PaymentQueryPort, PaymentResultPort):
         timestamp = (now or result.occurred_at or datetime.now(UTC)).astimezone(UTC)
         event_to_emit: tuple[PaymentAggregate, int | None, str | None] | None = None
 
+        preloaded = await self._repo.get_by_reference(result.payment_reference)
+        if preloaded is None:
+            raise PaymentNotFoundError(
+                f"Payment '{result.payment_reference}' was not found."
+            )
+        lock_wallet_ids = await self._resolve_wallet_ids_for_payment(
+            preloaded.aggregate,
+            require_agent_wallet=(result.outcome is BillerOutcome.COMPLETED),
+        )
+
         async with self._tx.atomic():
+            await self._repo.lock_wallets(lock_wallet_ids)
             loaded = await self._repo.get_by_reference(
                 result.payment_reference,
                 for_update=True,
@@ -878,7 +1038,18 @@ class PaymentService(PaymentCommandPort, PaymentQueryPort, PaymentResultPort):
         timestamp = (now or datetime.now(UTC)).astimezone(UTC)
         event_to_emit: tuple[PaymentAggregate, int | None, str] | None = None
 
+        preloaded = await self._repo.get_by_reference(payment_reference)
+        if preloaded is None:
+            raise PaymentNotFoundError(
+                f"Payment '{payment_reference}' was not found."
+            )
+        lock_wallet_ids = await self._resolve_wallet_ids_for_payment(
+            preloaded.aggregate,
+            require_agent_wallet=False,
+        )
+
         async with self._tx.atomic():
+            await self._repo.lock_wallets(lock_wallet_ids)
             loaded = await self._repo.get_by_reference(payment_reference, for_update=True)
             if loaded is None:
                 raise PaymentNotFoundError(
