@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     db_echo: bool = Field(default=False, alias="DB_ECHO")
     db_pool_size: int = Field(default=10, alias="DB_POOL_SIZE")
     db_max_overflow: int = Field(default=20, alias="DB_MAX_OVERFLOW")
+    db_pool_timeout: int = Field(default=30, alias="DB_POOL_TIMEOUT")
 
     # Business-rule defaults (Student Brief Section 2.6, configurable without redeploy)
     default_currency: str = Field(default="EGP", alias="DEFAULT_CURRENCY")
