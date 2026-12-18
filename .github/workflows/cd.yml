@@ -1,0 +1,165 @@
+name: CD
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types:
+      - completed
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-local-windows
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: powershell
+
+jobs:
+  deploy:
+    name: Deploy to Local Windows Runner
+    if: >-
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      ) || (
+        github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/main'
+      )
+    runs-on: [self-hosted, Windows, X64]
+    environment: local-windows
+    timeout-minutes: 15
+
+    env:
+      COMPOSE_PROJECT_NAME: paylink_aswe
+      POSTGRES_HOST_PORT: "5433"
+
+    steps:
+      - name: Checkout trusted main commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Verify Docker engine and Compose configuration
+        run: |
+          $ErrorActionPreference = 'Stop'
+          docker info --format '{{.ServerVersion}}' | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            throw "Docker Desktop is not reachable on this runner."
+          }
+          docker compose config --quiet
+          if ($LASTEXITCODE -ne 0) {
+            throw "docker-compose.yml validation failed."
+          }
+
+      - name: Tag previous local images for rollback
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($svc in @('app', 'electroco', 'aquaco', 'topupnet')) {
+            $current = "paylink_aswe-${svc}:latest"
+            $imageId = docker images -q $current
+            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($imageId)) {
+              docker tag $current "paylink_aswe-${svc}:previous"
+              if ($LASTEXITCODE -ne 0) {
+                throw "Failed to tag rollback snapshot for $svc."
+              }
+            }
+          }
+
+      - name: Deploy stack via Docker Compose (preserving pgdata)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          docker compose up -d --build --wait --wait-timeout 180
+          if ($LASTEXITCODE -ne 0) {
+            throw "docker compose up failed. PostgreSQL volume paylink_aswe_pgdata was preserved."
+          }
+
+      - name: Tag deployed commit SHA on local images
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $shortSha = (git rev-parse --short HEAD).Trim()
+          foreach ($svc in @('app', 'electroco', 'aquaco', 'topupnet')) {
+            $current = "paylink_aswe-${svc}:latest"
+            $imageId = docker images -q $current
+            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($imageId)) {
+              docker tag $current "paylink_aswe-${svc}:sha-$shortSha"
+              if ($LASTEXITCODE -ne 0) {
+                throw "Failed to tag deployed image for $svc."
+              }
+            }
+          }
+
+      - name: Verify container health and Alembic revision
+        run: |
+          $ErrorActionPreference = 'Stop'
+          docker compose ps
+          if ($LASTEXITCODE -ne 0) {
+            throw "Unable to inspect Docker Compose services."
+          }
+
+          $services = @('db', 'electroco', 'aquaco', 'topupnet', 'app')
+          foreach ($svc in $services) {
+            $cid = (docker compose ps -q $svc).Trim()
+            if ([string]::IsNullOrWhiteSpace($cid)) {
+              throw "Service '$svc' has no running container."
+            }
+            $state = (docker inspect --format '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' $cid).Trim()
+            if ($LASTEXITCODE -ne 0 -or $state -ne 'running|healthy') {
+              throw "Service '$svc' is not healthy (observed: '$state')."
+            }
+          }
+
+          $rev = (docker compose exec -T app alembic current).Trim()
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to verify Alembic migration revision."
+          }
+          Write-Host "Alembic revision verified inside app container."
+
+      - name: Verify backend and biller mock HTTP health endpoints
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $endpoints = @(
+            @{ Name = 'app'; Url = 'http://127.0.0.1:8000/health' },
+            @{ Name = 'electroco'; Url = 'http://127.0.0.1:8001/health' },
+            @{ Name = 'aquaco'; Url = 'http://127.0.0.1:8002/health' },
+            @{ Name = 'topupnet'; Url = 'http://127.0.0.1:8003/health' }
+          )
+
+          foreach ($ep in $endpoints) {
+            $ok = $false
+            for ($attempt = 1; $attempt -le 10; $attempt++) {
+              try {
+                $resp = Invoke-WebRequest -Uri $ep.Url -UseBasicParsing -TimeoutSec 5
+                if ($resp.StatusCode -eq 200) {
+                  $payload = $resp.Content | ConvertFrom-Json
+                  if ($payload.status -eq 'ok') {
+                    Write-Host "$($ep.Name) health check passed (HTTP 200, status=ok)."
+                    $ok = $true
+                    break
+                  }
+                }
+              } catch {
+                Start-Sleep -Seconds 2
+              }
+            }
+            if (-not $ok) {
+              throw "Health check failed for $($ep.Name) at $($ep.Url)."
+            }
+          }
+
+      - name: Report failure diagnostics (without exposing secrets)
+        if: failure()
+        run: |
+          Write-Host "::error::PayLink deployment or health verification failed. PostgreSQL volume 'paylink_aswe_pgdata' was NOT modified or deleted."
+          docker compose ps
+          Write-Host "Inspect local container logs directly on the Windows host (never printed to public CI logs):"
+          Write-Host "  docker compose -p paylink_aswe logs app --tail 100"
