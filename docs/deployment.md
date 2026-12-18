@@ -28,7 +28,7 @@ CD is defined in [`.github/workflows/cd.yml`](../.github/workflows/cd.yml) separ
 
 ## 3. How Docker Compose Deploys the Application
 
-Deployment reuses [`docker-compose.yml`](../docker-compose.yml) with `COMPOSE_PROJECT_NAME=paylink_aswe` and `POSTGRES_HOST_PORT=${{ vars.POSTGRES_HOST_PORT || '5433' }}`:
+Deployment reuses [`docker-compose.yml`](../docker-compose.yml) with `COMPOSE_PROJECT_NAME=paylink_aswe`. The CD job sets `POSTGRES_HOST_PORT: "5433"` in its environment; `docker-compose.yml` defaults to `${POSTGRES_HOST_PORT:-5432}` when that variable is unset:
 
 | Service | Container | Image / Build | Port | Purpose |
 |---|---|---|---|---|
@@ -39,7 +39,7 @@ Deployment reuses [`docker-compose.yml`](../docker-compose.yml) with `COMPOSE_PR
 | `app` | `paylink_aswe-app-1` | `Dockerfile` | `8000:8000` | PayLink API (`alembic upgrade head && uvicorn ... --workers 4`) |
 
 Key behaviors:
-- Port `5433` is used on the Windows host by default because host port `5432` may already be bound by a local PostgreSQL installation.
+- The CD workflow pins host port `5433` for PostgreSQL; running `docker compose` without that environment variable uses the Compose default host port `5432`. The local commands in this guide set `5433` to match the CD stack.
 - `docker compose up -d --build --wait --wait-timeout 180` updates changed services cleanly while leaving `db` and its persistent volume `paylink_aswe_pgdata` intact (`docker compose down -v` and `docker volume rm` are never used).
 - `app` runs `alembic upgrade head` automatically before Uvicorn accepts traffic and waits on `service_healthy` dependencies (`db`, `electroco`, `aquaco`, `topupnet`).
 
@@ -114,16 +114,16 @@ docker compose up -d --no-build --wait
 ## 7. Local vs. Cloud Deployment Comparison
 
 - Full comparison (local Docker Compose vs. two managed cloud options): see [`docs/deployment-comparison.md`](./deployment-comparison.md).
-- Only option (A) ? local Docker Compose ? is implemented and demonstrated in this repository; cloud options are paper comparisons only.
+- Only option (A) — local Docker Compose — is implemented and demonstrated in this repository; cloud options are paper comparisons only.
 - Costs in the comparison are order-of-magnitude estimates, not quotes; verify on the provider pricing pages before any real deployment decision.
 
 ## 8. Known Limitations
 
 - **In-process event bus only (no outbox/broker).** `PaymentService` publishes domain events via the in-process `InProcessEventBus` (`app/core/event_bus.py`, wired in `app/main.py`); there is no durable outbox or external broker. Events are lost on process crash before handler completion. See `docs/adr/adr-004-event-evolution.md` (Status: accepted for current delivery; evolution is planned, not implemented).
-- **Reconciliation is on-demand only.** `POST /api/v1/reconciliation/run` triggers a run (admin-authenticated); there is no scheduler/cron/worker loop in the codebase (`app/modules/reconciliation/router.py` exposes only the POST endpoint).
+- **Reconciliation is admin API on demand only.** [`app/main.py`](../app/main.py) includes [`app/modules/reconciliation/router.py`](../app/modules/reconciliation/router.py) without a prefix, so the real admin-authenticated endpoints are `POST /admin/reconciliation-runs` (upload a UTF-8 `text/csv` settlement file and persist one run) and `GET /admin/reconciliation-runs/{run_id}/report` (return the persisted report as JSON, or CSV with `?format=csv`). Both depend on `require_admin` in [`app/core/security.py`](../app/core/security.py). [`app/modules/reconciliation/worker.py`](../app/modules/reconciliation/worker.py) is intentionally not implemented and states there is no scheduler, so runs start only when the API is called.
 - **Migrations auto-run on app start.** `docker-compose.yml` starts the app with `alembic upgrade head && exec uvicorn ...`, so schema migration runs before the API accepts requests (no separate migration job/gate).
 - **Runtime image contains test tooling.** `requirements.txt` includes `pytest==9.2.0` (and `httpx`), and `Dockerfile` installs the full `requirements.txt` into the runtime image; test dependencies are not split into a dev-only image.
-- **Workers/pool sizing and measured throughput.** The app runs `uvicorn --workers 4` with per-worker DB pool `DB_POOL_SIZE=10`, `DB_MAX_OVERFLOW=5` (`docker-compose.yml`, 4 ? (10+5)=60 connections, below Postgres `max_connections=100`). Measured local laptop throughput is far below the 100 payments/s NFR target: `docs/evidence/load-test-20261217T015717352568Z.md` recorded 20/20 2xx at 2 req/s (10s, 100 users, p95 0.48s), while `docs/evidence/load-test-20261217T022008711371Z.md` recorded 0/160 2xx at 4 req/s scheduled (40s, 160 timeouts, achieved 2.92 req/s). See the load-test reports under `docs/evidence/` for full details.
+- **Workers/pool sizing and measured throughput.** The app runs `uvicorn --workers 4` with per-worker DB pool `DB_POOL_SIZE=10`, `DB_MAX_OVERFLOW=5` ([`docker-compose.yml`](../docker-compose.yml): 4 × (10+5)=60 connections, below Postgres `max_connections=100`). See [`docs/load-test-report.md`](./load-test-report.md) for all official measured runs. **100 payments/s is not met on this laptop:** the highest sustained rate with >=99% success was 2 req/s scheduled (1.76 req/s achieved, p95 15.99 s), far below the target.
 - **Self-hosted runner must be online with Docker running.** CD (`.github/workflows/cd.yml`) targets `runs-on: [self-hosted, Windows, X64]` and fails early if the Docker engine is unreachable.
-- **CD requires a reachable Postgres host port (default 5433).** The deploy job sets `POSTGRES_HOST_PORT: "5433"` (overridable via repo variable `POSTGRES_HOST_PORT` with default 5433 in the workflow context); the port must be free on the runner host.
+- **CD requires a reachable Postgres host port 5433.** [`cd.yml`](../.github/workflows/cd.yml) fixes `POSTGRES_HOST_PORT: "5433"` in the deploy job environment; [`docker-compose.yml`](../docker-compose.yml) defaults to `5432` only when that variable is unset. There is no repo-variable override in the CD workflow, so host port 5433 must be free on the self-hosted runner.
 - **Rollback drill evidence is pending.** `docs/evidence/rollback-drill.txt` captures a real clean-clone drill (clone of committed `35d8805`, `docker compose up -d --build`, health checks, `alembic current` at `0004_biller_callback_events (head)`, rollback to `fb6875f`, then restore to `35d8805` and `alembic downgrade -1`/`upgrade head` verified). However, the drill log ends with an HTTP read timeout during a post-restore `/health`+`/api/v1/billers` probe (container was still reported healthy and serving health checks in logs), so the evidence is not a fully clean end-to-end pass; treat as pending/partial and re-run for a clean record.
