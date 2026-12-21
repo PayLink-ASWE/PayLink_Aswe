@@ -1,0 +1,907 @@
+﻿PayLink clean-clone deployment and rollback drill
+Date: 2026-12-15
+Main repo: C:\Users\Dell\PayLink_Aswe
+Committed HEAD used for the clone: 35d8805 (Yasmeen, origin/Yasmeen)
+Note: four load-test evidence JSON/MD files remain untracked in the main repo and are therefore
+not part of the committed HEAD used by this drill. All stack/runtime files needed by the drill
+are committed.
+Every docker compose command below uses POSTGRES_HOST_PORT=5433.
+
+--- $ $env:POSTGRES_HOST_PORT="5433"; docker compose down (in main repo) ---
+exit=0
+(no output: containers were already stopped/removed; exit 0)
+
+--- $ if (Test-Path 'C:\Users\Dell\AppData\Local\Temp\paylink-clean') { Remove-Item -LiteralPath 'C:\Users\Dell\AppData\Local\Temp\paylink-clean' -Recurse -Force }; git clone C:\Users\Dell\PayLink_Aswe C:\Users\Dell\AppData\Local\Temp\paylink-clean ---
+Cloning into 'C:\Users\Dell\AppData\Local\Temp\paylink-clean'...
+done.
+Updating files:  30% (74/246)
+Updating files:  31% (77/246)
+Updating files:  32% (79/246)
+Updating files:  33% (82/246)
+Updating files:  34% (84/246)
+Updating files:  35% (87/246)
+Updating files:  36% (89/246)
+Updating files:  37% (92/246)
+Updating files:  38% (94/246)
+Updating files:  39% (96/246)
+Updating files:  40% (99/246)
+Updating files:  41% (101/246)
+Updating files:  42% (104/246)
+Updating files:  43% (106/246)
+Updating files:  44% (109/246)
+Updating files:  45% (111/246)
+Updating files:  46% (114/246)
+Updating files:  47% (116/246)
+Updating files:  48% (119/246)
+Updating files:  49% (121/246)
+Updating files:  50% (123/246)
+Updating files:  51% (126/246)
+Updating files:  52% (128/246)
+Updating files:  53% (131/246)
+Updating files:  54% (133/246)
+Updating files:  55% (136/246)
+Updating files:  56% (138/246)
+Updating files:  57% (141/246)
+Updating files:  58% (143/246)
+Updating files:  59% (146/246)
+Updating files:  60% (148/246)
+Updating files:  61% (151/246)
+Updating files:  62% (153/246)
+Updating files:  63% (155/246)
+Updating files:  64% (158/246)
+Updating files:  65% (160/246)
+Updating files:  66% (163/246)
+Updating files:  67% (165/246)
+Updating files:  68% (168/246)
+Updating files:  69% (170/246)
+Updating files:  70% (173/246)
+Updating files:  71% (175/246)
+Updating files:  72% (178/246)
+Updating files:  73% (180/246)
+Updating files:  74% (183/246)
+Updating files:  75% (185/246)
+Updating files:  76% (187/246)
+Updating files:  77% (190/246)
+Updating files:  78% (192/246)
+Updating files:  79% (195/246)
+Updating files:  80% (197/246)
+Updating files:  81% (200/246)
+Updating files:  82% (202/246)
+Updating files:  83% (205/246)
+Updating files:  84% (207/246)
+Updating files:  85% (210/246)
+Updating files:  86% (212/246)
+Updating files:  87% (215/246)
+Updating files:  88% (217/246)
+Updating files:  89% (219/246)
+Updating files:  90% (222/246)
+Updating files:  91% (224/246)
+Updating files:  92% (227/246)
+Updating files:  93% (229/246)
+Updating files:  94% (232/246)
+Updating files:  95% (234/246)
+Updating files:  96% (237/246)
+Updating files:  97% (239/246)
+Updating files:  98% (242/246)
+Updating files:  99% (244/246)
+Updating files: 100% (246/246)
+Updating files: 100% (246/246), done.
+exit=0
+
+--- $ git -C 'C:\Users\Dell\AppData\Local\Temp\paylink-clean' rev-parse --short HEAD ---
+35d8805
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; docker compose up -d --build ---
+ Image paylink-clean-app Building 
+ Image paylink-clean-electroco Building 
+ Image paylink-clean-aquaco Building 
+ Image paylink-clean-topupnet Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 2.02kB done
+#1 DONE 0.0s
+
+#2 [electroco internal] load build definition from Dockerfile
+#2 transferring dockerfile:
+#2 transferring dockerfile: 461B 0.3s done
+#2 transferring dockerfile: 461B 0.3s done
+#2 DONE 0.8s
+
+#3 [electroco internal] load metadata for docker.io/library/python:3.12-slim
+#3 DONE 4.9s
+
+#4 [aquaco internal] load .dockerignore
+#4 transferring context:
+#4 transferring context: 167B 0.1s done
+#4 DONE 0.4s
+
+#5 [electroco internal] load build context
+#5 DONE 0.0s
+
+#6 [electroco 1/8] FROM docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#6 resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#6 resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 0.2s done
+#6 resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 0.2s done
+#6 DONE 0.3s
+
+#5 [topupnet internal] load build context
+#5 transferring context: 1.04MB 2.3s done
+#5 DONE 2.7s
+
+#7 [aquaco 3/8] COPY requirements.txt .
+#7 CACHED
+
+#8 [aquaco 2/8] WORKDIR /app
+#8 CACHED
+
+#9 [aquaco 4/8] RUN pip install --no-cache-dir -r requirements.txt
+#9 CACHED
+
+#10 [aquaco 5/8] COPY app ./app
+#10 ...
+
+#8 [app 2/8] WORKDIR /app
+#8 CACHED
+
+#7 [app 3/8] COPY requirements.txt .
+#7 CACHED
+
+#9 [app 4/8] RUN pip install --no-cache-dir -r requirements.txt
+#9 CACHED
+
+#10 [app 5/8] COPY app ./app
+#10 DONE 2.6s
+
+#11 [app 6/8] COPY alembic.ini ./alembic.ini
+#11 DONE 0.5s
+
+#12 [app 7/8] COPY migrations ./migrations
+#12 DONE 0.8s
+
+#13 [aquaco 8/8] RUN useradd --create-home --shell /bin/bash appuser
+#13 DONE 6.9s
+
+#14 [electroco] exporting to image
+#14 exporting layers
+#14 exporting layers 3.0s done
+#14 exporting manifest sha256:760dbaf2bec496a8eb58821a7116836a1196bd68c9caf64c1663405903037d59
+#14 exporting manifest sha256:760dbaf2bec496a8eb58821a7116836a1196bd68c9caf64c1663405903037d59 0.8s done
+#14 exporting config sha256:f3b90c4feb598946cf403bd925e05c73c9824d7facbfbb477f0122b448f66819
+#14 exporting config sha256:f3b90c4feb598946cf403bd925e05c73c9824d7facbfbb477f0122b448f66819 0.7s done
+#14 exporting attestation manifest sha256:8357cc4598a8c17c29ece9ae2953313ceb617f11c7228df5e3f8f4b5226eefae
+#14 exporting attestation manifest sha256:8357cc4598a8c17c29ece9ae2953313ceb617f11c7228df5e3f8f4b5226eefae 1.0s done
+#14 exporting manifest list sha256:4a300cef6eb9cf9209b6e969b1b44752269b5c7d60c00ca911c38af71e53a849
+#14 ...
+
+#15 [topupnet] exporting to image
+#15 exporting layers 2.9s done
+#15 exporting manifest sha256:474e3025f63395523a8a6cfb047da8b926fad92129d7c2be34986c3545803bbb 0.7s done
+#15 exporting config sha256:ef03347ba83772a0b66c27ce12bf44096a654e2abc22439f9a4b946e3c98485f 0.8s done
+#15 exporting attestation manifest sha256:9a4499cfb7868cf5d70d308df8310a2d8807738d62984f035811f8f44d43c678 1.1s done
+#15 exporting manifest list sha256:ef819386233a6612f65e4868fe9c60f3e75476fcc101892a1663994c0b4dd4f0
+#15 ...
+
+#14 [electroco] exporting to image
+#14 exporting manifest list sha256:4a300cef6eb9cf9209b6e969b1b44752269b5c7d60c00ca911c38af71e53a849 0.4s done
+#14 naming to docker.io/library/paylink-clean-electroco:latest
+#14 naming to docker.io/library/paylink-clean-electroco:latest 0.2s done
+#14 unpacking to docker.io/library/paylink-clean-electroco:latest
+#14 ...
+
+#16 [aquaco] exporting to image
+#16 exporting layers 3.0s done
+#16 exporting manifest sha256:f54a9d5b827733813165f15484ad8a22591075a29bbaa9b77a8a7fbef59682df 0.9s done
+#16 exporting config sha256:ae5282f225c9f7087e4b164b028032dad2317c87a2e01a7a85edd43dd4bec8a7 0.8s done
+#16 exporting attestation manifest sha256:404471163de38c4653ee834422b457a95a5d86f8892fee53085b29884d2adac2 1.0s done
+#16 exporting manifest list sha256:98b5ee3b14c8101856efcd1139aecae0bdec4f59b0ef6bab438b2dbfcd26b8cc 0.4s done
+#16 naming to docker.io/library/paylink-clean-aquaco:latest 0.2s done
+#16 unpacking to docker.io/library/paylink-clean-aquaco:latest
+#16 ...
+
+#17 [app] exporting to image
+#17 exporting layers 3.0s done
+#17 exporting manifest sha256:e0bdc70b6211d184934413bf72560a574f602f2c59954b5c7b0cf7e5a9544e2e 0.9s done
+#17 exporting config sha256:09fb88c51b99806bd56a3530a3b30eaef9686c4b17d0d4a84f54f1151d01bcbd 0.7s done
+#17 exporting attestation manifest sha256:2f96bff2661de9c74e22218eb3e96be7f30fe13d2ea36fd87fb5542a7aedab96 0.8s done
+#17 exporting manifest list sha256:06aabb43123a3909090af3fa81c84b349e0738fc94a614d7ca90f4f98d41cabb 0.3s done
+#17 naming to docker.io/library/paylink-clean-app:latest 0.3s done
+#17 unpacking to docker.io/library/paylink-clean-app:latest
+#17 ...
+
+#14 [electroco] exporting to image
+#14 unpacking to docker.io/library/paylink-clean-electroco:latest 3.0s done
+#14 DONE 11.0s
+
+#16 [aquaco] exporting to image
+#16 unpacking to docker.io/library/paylink-clean-aquaco:latest 3.0s done
+#16 ...
+
+#17 [app] exporting to image
+#17 unpacking to docker.io/library/paylink-clean-app:latest 3.1s done
+#17 DONE 11.0s
+
+#15 [topupnet] exporting to image
+#15 exporting manifest list sha256:ef819386233a6612f65e4868fe9c60f3e75476fcc101892a1663994c0b4dd4f0 0.4s done
+#15 naming to docker.io/library/paylink-clean-topupnet:latest 0.2s done
+#15 unpacking to docker.io/library/paylink-clean-topupnet:latest 3.0s done
+#15 DONE 11.3s
+
+#16 [aquaco] exporting to image
+#16 DONE 11.5s
+
+#18 [electroco] resolving provenance for metadata file
+#18 DONE 3.1s
+
+#19 [topupnet] resolving provenance for metadata file
+#19 ...
+
+#20 [aquaco] resolving provenance for metadata file
+#20 DONE 1.7s
+
+#21 [app] resolving provenance for metadata file
+#21 DONE 2.9s
+
+#19 [topupnet] resolving provenance for metadata file
+#19 DONE 0.6s
+ Image paylink-clean-topupnet Built 
+ Image paylink-clean-aquaco Built 
+ Image paylink-clean-app Built 
+ Image paylink-clean-electroco Built 
+ Network paylink-clean_default Creating 
+ Volume paylink-clean_pgdata Creating 
+ Volume paylink-clean_pgdata Creating 
+ Network paylink-clean_default Creating 
+ Volume paylink-clean_pgdata Created 
+ Volume paylink-clean_pgdata Created 
+ Network paylink-clean_default Created 
+ Network paylink-clean_default Created 
+ Container paylink-clean-aquaco-1 Creating 
+ Container paylink-clean-topupnet-1 Creating 
+ Container paylink-clean-electroco-1 Creating 
+ Container paylink-clean-db-1 Creating 
+ Container paylink-clean-electroco-1 Created 
+ Container paylink-clean-aquaco-1 Created 
+ Container paylink-clean-topupnet-1 Created 
+ Container paylink-clean-db-1 Created 
+ Container paylink-clean-app-1 Creating 
+ Container paylink-clean-app-1 Created 
+ Container paylink-clean-db-1 Starting 
+ Container paylink-clean-electroco-1 Starting 
+ Container paylink-clean-aquaco-1 Starting 
+ Container paylink-clean-topupnet-1 Starting 
+ Container paylink-clean-db-1 Started 
+ Container paylink-clean-topupnet-1 Started 
+ Container paylink-clean-aquaco-1 Started 
+ Container paylink-clean-electroco-1 Started 
+ Container paylink-clean-topupnet-1 Waiting 
+ Container paylink-clean-db-1 Waiting 
+ Container paylink-clean-electroco-1 Waiting 
+ Container paylink-clean-aquaco-1 Waiting 
+ Container paylink-clean-electroco-1 Healthy 
+ Container paylink-clean-aquaco-1 Healthy 
+ Container paylink-clean-topupnet-1 Healthy 
+ Container paylink-clean-db-1 Healthy 
+ Container paylink-clean-app-1 Starting 
+ Container paylink-clean-app-1 Started 
+exit=0
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; wait for all health checks (max 120s); docker compose ps ---
+health_states=healthy,healthy,healthy,healthy,healthy
+NAME                        IMAGE                     COMMAND                  SERVICE     CREATED         STATUS                        PORTS
+paylink-clean-app-1         paylink-clean-app         "sh -c 'alembic upgrÔÇª"   app         2 minutes ago   Up About a minute (healthy)   0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp
+paylink-clean-aquaco-1      paylink-clean-aquaco      "uvicorn app.modulesÔÇª"   aquaco      2 minutes ago   Up 2 minutes (healthy)        0.0.0.0:8002->8002/tcp, [::]:8002->8002/tcp
+paylink-clean-db-1          postgres:16-alpine        "docker-entrypoint.sÔÇª"   db          2 minutes ago   Up 2 minutes (healthy)        0.0.0.0:5433->5432/tcp, [::]:5433->5432/tcp
+paylink-clean-electroco-1   paylink-clean-electroco   "uvicorn app.modulesÔÇª"   electroco   2 minutes ago   Up 2 minutes (healthy)        0.0.0.0:8001->8001/tcp, [::]:8001->8001/tcp
+paylink-clean-topupnet-1    paylink-clean-topupnet    "uvicorn app.modulesÔÇª"   topupnet    2 minutes ago   Up 2 minutes (healthy)        0.0.0.0:8003->8003/tcp, [::]:8003->8003/tcp
+exit=0
+
+--- $ python -c 'httpx GET http://localhost:8000/health and /api/v1/billers' ---
+health 200 {"status":"ok"}
+billers 200 []
+exit=0
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; docker compose exec -T app alembic current ---
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+0004_biller_callback_events (head)
+exit=0
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; docker compose logs app --tail=8 ---
+app-1  | INFO:     172.19.0.1:53030 - "GET /v1/models HTTP/1.1" 404 Not Found
+app-1  | INFO:     127.0.0.1:40052 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:40658 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:35890 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:35902 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     172.19.0.1:36124 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     172.19.0.1:36124 - "GET /v1/models HTTP/1.1" 404 Not Found
+app-1  | INFO:     127.0.0.1:38690 - "GET /health HTTP/1.1" 200 OK
+exit=0
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; docker compose logs app | first 8 lines ---
+app-1  | INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+app-1  | INFO  [alembic.runtime.migration] Will assume transactional DDL.
+app-1  | INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial_schema, Initial schema for all 14 PayLink core tables (ER-Diagram baseline).
+app-1  | INFO  [alembic.runtime.migration] Running upgrade 0001_initial_schema -> 0002_notifications_event_id, Add durable notification dedupe key and last delivery error.
+app-1  | INFO  [alembic.runtime.migration] Running upgrade 0002_notifications_event_id -> 0003_reconciliation_runs_items, Add durable reconciliation runs and reconciliation items.
+app-1  | INFO  [alembic.runtime.migration] Running upgrade 0003_reconciliation_runs_items -> 0004_biller_callback_events, Add durable biller callback events table for FR-14 deduplication.
+app-1  | INFO:     Started server process [1]
+app-1  | INFO:     Waiting for application startup.
+exit=-1
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; git checkout fb6875f ---
+Note: switching to 'fb6875f'.
+System.Management.Automation.RemoteException
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+System.Management.Automation.RemoteException
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+System.Management.Automation.RemoteException
+  git switch -c <new-branch-name>
+System.Management.Automation.RemoteException
+Or undo this operation with:
+System.Management.Automation.RemoteException
+  git switch -
+System.Management.Automation.RemoteException
+Turn off this advice by setting config variable advice.detachedHead to false
+System.Management.Automation.RemoteException
+HEAD is now at fb6875f docs(p4): observer pattern, ADR-004, async AuditPort contract, reconciliation stubs
+exit=0
+clone HEAD now: fb6875f
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; docker compose up -d --build ---
+ Image paylink-clean-app Building 
+ Image paylink-clean-electroco Building 
+ Image paylink-clean-aquaco Building 
+ Image paylink-clean-topupnet Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 2.02kB 0.0s done
+#1 DONE 0.0s
+
+#2 [app internal] load build definition from Dockerfile
+#2 transferring dockerfile:
+#2 transferring dockerfile: 461B 0.3s done
+#2 transferring dockerfile: 461B 0.3s done
+#2 DONE 0.5s
+
+#3 [electroco internal] load metadata for docker.io/library/python:3.12-slim
+#3 DONE 4.5s
+
+#4 [aquaco internal] load .dockerignore
+#4 transferring context: 2B 0.0s done
+#4 DONE 0.2s
+
+#5 [electroco internal] load build context
+#5 DONE 0.0s
+
+#6 [electroco 1/8] FROM docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#6 resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#6 ...
+
+#5 [topupnet internal] load build context
+#5 DONE 0.0s
+
+#6 [topupnet 1/8] FROM docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#6 resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 0.4s done
+#6 resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 0.4s done
+#6 DONE 0.5s
+
+#5 [electroco internal] load build context
+#5 transferring context: 13.09kB 0.3s done
+#5 transferring context: 13.09kB 0.3s done
+#5 DONE 0.5s
+
+#7 [app 2/8] WORKDIR /app
+#7 CACHED
+
+#8 [app 3/8] COPY requirements.txt .
+#8 CACHED
+
+#9 [app 4/8] RUN pip install --no-cache-dir -r requirements.txt
+#9 CACHED
+
+#8 [electroco 3/8] COPY requirements.txt .
+#8 CACHED
+
+#7 [electroco 2/8] WORKDIR /app
+#7 CACHED
+
+#10 [electroco 5/8] COPY app ./app
+#10 DONE 2.0s
+
+#11 [aquaco 6/8] COPY alembic.ini ./alembic.ini
+#11 DONE 1.2s
+
+#12 [electroco 7/8] COPY migrations ./migrations
+#12 DONE 0.9s
+
+#13 [electroco 8/8] RUN useradd --create-home --shell /bin/bash appuser
+#13 DONE 7.7s
+
+#14 [topupnet] exporting to image
+#14 exporting layers
+#14 exporting layers 3.0s done
+#14 exporting manifest sha256:fa9cbecb8e65a5d753da0516a42f0d4527c0ed29154c83306ba4592750f27691
+#14 exporting manifest sha256:fa9cbecb8e65a5d753da0516a42f0d4527c0ed29154c83306ba4592750f27691 0.7s done
+#14 exporting config sha256:e1a1adfcfd64398b034731193f4013b2d3ff1ff28d713db6bee1a16fc01adccf
+#14 exporting config sha256:e1a1adfcfd64398b034731193f4013b2d3ff1ff28d713db6bee1a16fc01adccf 0.6s done
+#14 exporting attestation manifest sha256:891fe602f4ba4161ec7d48859bab3c96a93b79dd3f21e222697801374941414e
+#14 exporting attestation manifest sha256:891fe602f4ba4161ec7d48859bab3c96a93b79dd3f21e222697801374941414e 1.4s done
+#14 exporting manifest list sha256:77e406d45904fa9a6b6ff1ecabc45a9c46753202f7c6d1c4665c917a53279ef9
+#14 ...
+
+#15 [app] exporting to image
+#15 exporting layers 2.9s done
+#15 exporting manifest sha256:bde0de2f4acdb6771cf54fc76f787b3eb82a651ef436fc3f94f79b020d8673e0 0.4s done
+#15 exporting config sha256:9b8bb65c4fc2d0e02783b84ef880807396d7e3afd1f5208d7034e05f61135dac 0.7s done
+#15 exporting attestation manifest sha256:bbc179a3c18674cfce4e908f15c1e1132eae3b87e3c25b8d4491862482efcd6d 1.2s done
+#15 exporting manifest list sha256:7c551b40783454de6cebff204617fcaeb9cc1629fa9dc95499ef9d45e838bc73 0.6s done
+#15 naming to docker.io/library/paylink-clean-app:latest
+#15 naming to docker.io/library/paylink-clean-app:latest 0.3s done
+#15 unpacking to docker.io/library/paylink-clean-app:latest
+#15 ...
+
+#14 [topupnet] exporting to image
+#14 exporting manifest list sha256:77e406d45904fa9a6b6ff1ecabc45a9c46753202f7c6d1c4665c917a53279ef9 0.8s done
+#14 naming to docker.io/library/paylink-clean-topupnet:latest
+#14 naming to docker.io/library/paylink-clean-topupnet:latest 0.2s done
+#14 unpacking to docker.io/library/paylink-clean-topupnet:latest
+#14 ...
+
+#16 [aquaco] exporting to image
+#16 exporting layers 3.0s done
+#16 exporting manifest sha256:3a279ae27189d18515cce41bad28e1fe75525112b46669e2ee461414e5ae047b 0.6s done
+#16 exporting config sha256:ae4d95f77776dbd6575564d0a73c9a931a60e1089671680dbedf6fe5a1db057a 0.6s done
+#16 exporting attestation manifest sha256:2dbba5b681402b0b1a5cde933b46603f198053d1910dd8323e341bf6f4ec748d 1.4s done
+#16 exporting manifest list sha256:60346d2ef16b09be9f27dbd88313106aaf2d4ab78d5fc412ea3f0f920c815b3e 0.7s done
+#16 naming to docker.io/library/paylink-clean-aquaco:latest 0.3s done
+#16 unpacking to docker.io/library/paylink-clean-aquaco:latest
+#16 ...
+
+#17 [electroco] exporting to image
+#17 exporting layers 2.9s done
+#17 exporting manifest sha256:a88de0f22bda37da2b90222a0bf89334e5ff1921e7d6b02fe59e83a9a5e88709 0.5s done
+#17 exporting config sha256:203777043068ab6f73d5317af9d8be9d2204c2350889ee425155c450e008199d 0.7s done
+#17 exporting attestation manifest sha256:6b96999decae87f78d335fee4c68edb7aab4bc701207b2ec05f2ed6c59cb139f 1.5s done
+#17 exporting manifest list sha256:7319355ddb97091fc5348864df3d8435d72498decd509ee939cc522658d632a6 0.6s done
+#17 naming to docker.io/library/paylink-clean-electroco:latest 0.3s done
+#17 unpacking to docker.io/library/paylink-clean-electroco:latest
+#17 ...
+
+#15 [app] exporting to image
+#15 unpacking to docker.io/library/paylink-clean-app:latest 3.1s done
+#15 DONE 11.0s
+
+#16 [aquaco] exporting to image
+#16 unpacking to docker.io/library/paylink-clean-aquaco:latest 3.3s done
+#16 ...
+
+#17 [electroco] exporting to image
+#17 unpacking to docker.io/library/paylink-clean-electroco:latest 3.1s done
+#17 DONE 11.9s
+
+#14 [topupnet] exporting to image
+#14 unpacking to docker.io/library/paylink-clean-topupnet:latest 3.1s done
+#14 DONE 12.1s
+
+#16 [aquaco] exporting to image
+#16 DONE 12.2s
+
+#18 [app] resolving provenance for metadata file
+#18 DONE 2.0s
+
+#19 [topupnet] resolving provenance for metadata file
+#19 ...
+
+#20 [electroco] resolving provenance for metadata file
+#20 DONE 1.9s
+
+#19 [topupnet] resolving provenance for metadata file
+#19 DONE 1.3s
+
+#21 [aquaco] resolving provenance for metadata file
+#21 DONE 0.5s
+ Image paylink-clean-electroco Built 
+ Image paylink-clean-topupnet Built 
+ Image paylink-clean-app Built 
+ Image paylink-clean-aquaco Built 
+ Container paylink-clean-db-1 Running 
+ Container paylink-clean-aquaco-1 Recreate 
+ Container paylink-clean-app-1 Recreate 
+ Container paylink-clean-electroco-1 Recreate 
+ Container paylink-clean-topupnet-1 Recreate 
+ Container paylink-clean-topupnet-1 Recreated 
+ Container paylink-clean-electroco-1 Recreated 
+ Container paylink-clean-aquaco-1 Recreated 
+ Container paylink-clean-app-1 Recreated 
+ Container paylink-clean-electroco-1 Starting 
+ Container paylink-clean-aquaco-1 Starting 
+ Container paylink-clean-db-1 Waiting 
+ Container paylink-clean-topupnet-1 Starting 
+ Container paylink-clean-db-1 Healthy 
+ Container paylink-clean-app-1 Starting 
+ Container paylink-clean-topupnet-1 Started 
+ Container paylink-clean-electroco-1 Started 
+ Container paylink-clean-app-1 Started 
+ Container paylink-clean-aquaco-1 Started 
+exit=0
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; wait for app /health (max 60s); docker compose ps ---
+app_health_ready=True
+NAME                        IMAGE                     COMMAND                  SERVICE     CREATED          STATUS                   PORTS
+paylink-clean-app-1         paylink-clean-app         "uvicorn app.main:apÔÇª"   app         51 seconds ago   Up 34 seconds            0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp
+paylink-clean-aquaco-1      paylink-clean-aquaco      "uvicorn app.modulesÔÇª"   aquaco      51 seconds ago   Up 34 seconds            0.0.0.0:8002->8002/tcp, [::]:8002->8002/tcp
+paylink-clean-db-1          postgres:16-alpine        "docker-entrypoint.sÔÇª"   db          7 minutes ago    Up 7 minutes (healthy)   0.0.0.0:5433->5432/tcp, [::]:5433->5432/tcp
+paylink-clean-electroco-1   paylink-clean-electroco   "uvicorn app.modulesÔÇª"   electroco   51 seconds ago   Up 35 seconds            0.0.0.0:8001->8001/tcp, [::]:8001->8001/tcp
+paylink-clean-topupnet-1    paylink-clean-topupnet    "uvicorn app.modulesÔÇª"   topupnet    51 seconds ago   Up 34 seconds            0.0.0.0:8003->8003/tcp, [::]:8003->8003/tcp
+exit=0
+
+--- $ python -c 'httpx GET app/mock health endpoints and /api/v1/billers at rollback commit' ---
+http://localhost:8000/health 200 {"status":"ok"}
+http://localhost:8001/health 200 {"status":"ok","biller":"ELECTROCO","protocol":"REST_JSON"}
+http://localhost:8002/health 200 {"status":"ok","biller":"AQUACO","protocol":"SOAP_XML"}
+http://localhost:8003/health 200 {"status":"ok","biller":"TOPUPNET","protocol":"REST_ASYNC"}
+http://localhost:8000/api/v1/billers 200 []
+exit=0
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; docker compose exec -T app alembic current ---
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+0004_biller_callback_events (head)
+exit=0
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; git checkout 35d8805 ---
+Previous HEAD position was fb6875f docs(p4): observer pattern, ADR-004, async AuditPort contract, reconciliation stubs
+HEAD is now at 35d8805 feat(p4): compose healthchecks, migrations on start, remove unused mock Dockerfiles
+exit=0
+clone HEAD now: 35d8805
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; docker compose up -d --build (return to HEAD) ---
+ Image paylink-clean-electroco Building 
+ Image paylink-clean-aquaco Building 
+ Image paylink-clean-topupnet Building 
+ Image paylink-clean-app Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 2.02kB done
+#1 DONE 0.0s
+
+#2 [topupnet internal] load build definition from Dockerfile
+#2 transferring dockerfile: 30B 0.0s
+#2 transferring dockerfile: 461B 0.2s done
+#2 DONE 0.3s
+
+#3 [app internal] load metadata for docker.io/library/python:3.12-slim
+#3 DONE 1.8s
+
+#4 [aquaco internal] load .dockerignore
+#4 transferring context: 167B 0.1s done
+#4 transferring context: 167B 0.1s done
+#4 DONE 0.2s
+
+#5 [electroco 1/8] FROM docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#5 ...
+
+#6 [topupnet internal] load build context
+#6 DONE 0.0s
+
+#5 [topupnet 1/8] FROM docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#5 resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#5 resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 0.3s done
+#5 resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 0.3s done
+#5 DONE 0.4s
+
+#6 [topupnet internal] load build context
+#6 transferring context: 12.86kB 0.3s done
+#6 DONE 0.4s
+
+#7 [app 7/8] COPY migrations ./migrations
+#7 CACHED
+
+#8 [app 2/8] WORKDIR /app
+#8 CACHED
+
+#9 [app 3/8] COPY requirements.txt .
+#9 CACHED
+
+#10 [app 4/8] RUN pip install --no-cache-dir -r requirements.txt
+#10 CACHED
+
+#11 [app 5/8] COPY app ./app
+#11 CACHED
+
+#12 [app 6/8] COPY alembic.ini ./alembic.ini
+#12 CACHED
+
+#13 [app 8/8] RUN useradd --create-home --shell /bin/bash appuser
+#13 CACHED
+
+#10 [topupnet 4/8] RUN pip install --no-cache-dir -r requirements.txt
+#10 CACHED
+
+#8 [topupnet 2/8] WORKDIR /app
+#8 CACHED
+
+#9 [topupnet 3/8] COPY requirements.txt .
+#9 CACHED
+
+#11 [topupnet 5/8] COPY app ./app
+#11 CACHED
+
+#12 [topupnet 6/8] COPY alembic.ini ./alembic.ini
+#12 CACHED
+
+#7 [topupnet 7/8] COPY migrations ./migrations
+#7 CACHED
+
+#14 [app] exporting to image
+#14 exporting layers
+#14 exporting layers 0.1s done
+#14 exporting manifest sha256:e0bdc70b6211d184934413bf72560a574f602f2c59954b5c7b0cf7e5a9544e2e
+#14 exporting manifest sha256:e0bdc70b6211d184934413bf72560a574f602f2c59954b5c7b0cf7e5a9544e2e 0.2s done
+#14 exporting config sha256:09fb88c51b99806bd56a3530a3b30eaef9686c4b17d0d4a84f54f1151d01bcbd
+#14 exporting config sha256:09fb88c51b99806bd56a3530a3b30eaef9686c4b17d0d4a84f54f1151d01bcbd 0.2s done
+#14 exporting attestation manifest sha256:1c4177dc62c285ba98390cc23e65cc7f4b46dd16df14f7c0735ca19f075d7ede
+#14 exporting attestation manifest sha256:1c4177dc62c285ba98390cc23e65cc7f4b46dd16df14f7c0735ca19f075d7ede 0.9s done
+#14 exporting manifest list sha256:fe48c03992a05fb24585703137818ad4789bbdd4341346c96c220f19ceedf739
+#14 exporting manifest list sha256:fe48c03992a05fb24585703137818ad4789bbdd4341346c96c220f19ceedf739 0.9s done
+#14 naming to docker.io/library/paylink-clean-app:latest
+#14 naming to docker.io/library/paylink-clean-app:latest 0.2s done
+#14 unpacking to docker.io/library/paylink-clean-app:latest
+#14 ...
+
+#15 [topupnet] exporting to image
+#15 exporting layers 0.1s done
+#15 exporting manifest sha256:474e3025f63395523a8a6cfb047da8b926fad92129d7c2be34986c3545803bbb 0.2s done
+#15 exporting config sha256:ef03347ba83772a0b66c27ce12bf44096a654e2abc22439f9a4b946e3c98485f 0.1s done
+#15 exporting attestation manifest sha256:942a71989ece6fe0cf5ad5c5d71b12bb2bd4403a2be337ea09da61150bae22ed 0.8s done
+#15 exporting manifest list sha256:f79172e70a2dca90f6365c2ee47254e7e11e45053724e99619f6c536464b6468 1.0s done
+#15 naming to docker.io/library/paylink-clean-topupnet:latest 0.2s done
+#15 unpacking to docker.io/library/paylink-clean-topupnet:latest
+#15 unpacking to docker.io/library/paylink-clean-topupnet:latest 4.8s done
+#15 ...
+
+#14 [app] exporting to image
+#14 unpacking to docker.io/library/paylink-clean-app:latest 4.9s done
+#14 ...
+
+#15 [topupnet] exporting to image
+#15 DONE 8.7s
+
+#16 [aquaco] exporting to image
+#16 exporting layers 0.1s done
+#16 exporting manifest sha256:f54a9d5b827733813165f15484ad8a22591075a29bbaa9b77a8a7fbef59682df 0.2s done
+#16 exporting config sha256:ae5282f225c9f7087e4b164b028032dad2317c87a2e01a7a85edd43dd4bec8a7 0.2s done
+#16 exporting attestation manifest sha256:3357b9fa56714a0671b8bf6b1cb94502df7f856010093a64805794bc8a4cacab 0.8s done
+#16 exporting manifest list sha256:1f1b10c685ed41652f49433282c0534e2e5e05c204437519a657fc7c5aa796b7 1.0s done
+#16 naming to docker.io/library/paylink-clean-aquaco:latest 0.2s done
+#16 unpacking to docker.io/library/paylink-clean-aquaco:latest 4.9s done
+#16 DONE 9.1s
+
+#17 [electroco] exporting to image
+#17 exporting layers 0.1s done
+#17 exporting manifest sha256:760dbaf2bec496a8eb58821a7116836a1196bd68c9caf64c1663405903037d59 0.2s done
+#17 exporting config sha256:f3b90c4feb598946cf403bd925e05c73c9824d7facbfbb477f0122b448f66819 0.2s done
+#17 exporting attestation manifest sha256:9b3f79e06fc22e39a1a10867614261c4cd7e939f79160f09e06a5d005f719ef3 0.9s done
+#17 exporting manifest list sha256:ea99f1dc877190aaee90de9581759cc332526e6b8dd54899e24b7de290ec8200 0.8s done
+#17 naming to docker.io/library/paylink-clean-electroco:latest 0.3s done
+#17 unpacking to docker.io/library/paylink-clean-electroco:latest 5.3s done
+#17 DONE 9.6s
+
+#14 [app] exporting to image
+#14 DONE 9.6s
+
+#18 [topupnet] resolving provenance for metadata file
+#18 DONE 2.2s
+
+#19 [app] resolving provenance for metadata file
+#19 DONE 0.4s
+
+#20 [electroco] resolving provenance for metadata file
+#20 DONE 1.1s
+
+#21 [aquaco] resolving provenance for metadata file
+#21 DONE 2.0s
+ Image paylink-clean-topupnet Built 
+ Image paylink-clean-aquaco Built 
+ Image paylink-clean-electroco Built 
+ Image paylink-clean-app Built 
+ Container paylink-clean-db-1 Running 
+ Container paylink-clean-aquaco-1 Recreate 
+ Container paylink-clean-electroco-1 Recreate 
+ Container paylink-clean-topupnet-1 Recreate 
+ Container paylink-clean-electroco-1 Recreated 
+ Container paylink-clean-topupnet-1 Recreated 
+ Container paylink-clean-aquaco-1 Recreated 
+ Container paylink-clean-app-1 Recreate 
+ Container paylink-clean-app-1 Recreated 
+ Container paylink-clean-aquaco-1 Starting 
+ Container paylink-clean-topupnet-1 Starting 
+ Container paylink-clean-electroco-1 Starting 
+ Container paylink-clean-aquaco-1 Started 
+ Container paylink-clean-electroco-1 Started 
+ Container paylink-clean-topupnet-1 Started 
+ Container paylink-clean-aquaco-1 Waiting 
+ Container paylink-clean-topupnet-1 Waiting 
+ Container paylink-clean-db-1 Waiting 
+ Container paylink-clean-electroco-1 Waiting 
+ Container paylink-clean-db-1 Healthy 
+ Container paylink-clean-aquaco-1 Healthy 
+ Container paylink-clean-electroco-1 Healthy 
+ Container paylink-clean-topupnet-1 Healthy 
+ Container paylink-clean-app-1 Starting 
+ Container paylink-clean-app-1 Started 
+exit=0
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; wait for all health checks (max 120s); docker compose ps ---
+health_states=healthy,healthy,healthy,healthy,healthy
+NAME                        IMAGE                     COMMAND                  SERVICE     CREATED              STATUS                        PORTS
+paylink-clean-app-1         paylink-clean-app         "sh -c 'alembic upgrÔÇª"   app         About a minute ago   Up About a minute (healthy)   0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp
+paylink-clean-aquaco-1      paylink-clean-aquaco      "uvicorn app.modulesÔÇª"   aquaco      About a minute ago   Up About a minute (healthy)   0.0.0.0:8002->8002/tcp, [::]:8002->8002/tcp
+paylink-clean-db-1          postgres:16-alpine        "docker-entrypoint.sÔÇª"   db          12 minutes ago       Up 12 minutes (healthy)       0.0.0.0:5433->5432/tcp, [::]:5433->5432/tcp
+paylink-clean-electroco-1   paylink-clean-electroco   "uvicorn app.modulesÔÇª"   electroco   About a minute ago   Up About a minute (healthy)   0.0.0.0:8001->8001/tcp, [::]:8001->8001/tcp
+paylink-clean-topupnet-1    paylink-clean-topupnet    "uvicorn app.modulesÔÇª"   topupnet    About a minute ago   Up About a minute (healthy)   0.0.0.0:8003->8003/tcp, [::]:8003->8003/tcp
+exit=0
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; docker compose exec -T app alembic current  (before DB rollback) ---
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+0004_biller_callback_events (head)
+exit=0
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; docker compose exec -T app alembic downgrade -1 ---
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 0004_biller_callback_events -> 0003_reconciliation_runs_items, Add durable biller callback events table for FR-14 deduplication.
+exit=0
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; docker compose exec -T app alembic current  (after downgrade -1) ---
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+0003_reconciliation_runs_items
+exit=0
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; docker compose exec -T app alembic upgrade head ---
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade 0003_reconciliation_runs_items -> 0004_biller_callback_events, Add durable biller callback events table for FR-14 deduplication.
+exit=0
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; docker compose exec -T app alembic current  (after upgrade head) ---
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+0004_biller_callback_events (head)
+exit=0
+
+--- $ python -c 'httpx GET /health and /api/v1/billers after DB restore' ---
+Traceback (most recent call last):
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpx\_transports\default.py", line 101, in map_httpcore_exceptions
+    yield
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpx\_transports\default.py", line 250, in handle_request
+    resp = self._pool.handle_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpcore\_sync\connection_pool.py", line 256, in handle_request
+    raise exc from None
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpcore\_sync\connection_pool.py", line 236, in handle_request
+    response = connection.handle_request(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpcore\_sync\connection.py", line 103, in handle_request
+    return self._connection.handle_request(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpcore\_sync\http11.py", line 136, in handle_request
+    raise exc
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpcore\_sync\http11.py", line 106, in handle_request
+    ) = self._receive_response_headers(**kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpcore\_sync\http11.py", line 177, in _receive_response_headers
+    event = self._receive_event(timeout=timeout)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpcore\_sync\http11.py", line 217, in _receive_event
+    data = self._network_stream.read(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpcore\_backends\sync.py", line 126, in read
+    with map_exceptions(exc_map):
+         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Dell\AppData\Local\Programs\Python\Python312\Lib\contextlib.py", line 158, in __exit__
+    self.gen.throw(value)
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpcore\_exceptions.py", line 14, in map_exceptions
+    raise to_exc(exc) from exc
+httpcore.ReadTimeout: timed out
+System.Management.Automation.RemoteException
+The above exception was the direct cause of the following exception:
+System.Management.Automation.RemoteException
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpx\_api.py", line 195, in get
+    return request(
+           ^^^^^^^^
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpx\_api.py", line 109, in request
+    return client.request(
+           ^^^^^^^^^^^^^^^
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpx\_client.py", line 825, in request
+    return self.send(request, auth=auth, follow_redirects=follow_redirects)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpx\_client.py", line 914, in send
+    response = self._send_handling_auth(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpx\_client.py", line 942, in _send_handling_auth
+    response = self._send_handling_redirects(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpx\_client.py", line 979, in _send_handling_redirects
+    response = self._send_single_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpx\_client.py", line 1014, in _send_single_request
+    response = transport.handle_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpx\_transports\default.py", line 249, in handle_request
+    with map_httpcore_exceptions():
+         ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Dell\AppData\Local\Programs\Python\Python312\Lib\contextlib.py", line 158, in __exit__
+    self.gen.throw(value)
+  File "C:\Users\Dell\PayLink_Aswe\.venv312\Lib\site-packages\httpx\_transports\default.py", line 118, in map_httpcore_exceptions
+    raise mapped_exc(message) from exc
+httpx.ReadTimeout: timed out
+exit=1
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; docker compose ps; docker compose logs app --tail=30 ---
+NAME                        IMAGE                     COMMAND                  SERVICE     CREATED          STATUS                    PORTS
+paylink-clean-app-1         paylink-clean-app         "sh -c 'alembic upgrÔÇª"   app         7 minutes ago    Up 6 minutes (healthy)    0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp
+paylink-clean-aquaco-1      paylink-clean-aquaco      "uvicorn app.modulesÔÇª"   aquaco      7 minutes ago    Up 7 minutes (healthy)    0.0.0.0:8002->8002/tcp, [::]:8002->8002/tcp
+paylink-clean-db-1          postgres:16-alpine        "docker-entrypoint.sÔÇª"   db          18 minutes ago   Up 18 minutes (healthy)   0.0.0.0:5433->5432/tcp, [::]:5433->5432/tcp
+paylink-clean-electroco-1   paylink-clean-electroco   "uvicorn app.modulesÔÇª"   electroco   7 minutes ago    Up 7 minutes (healthy)    0.0.0.0:8001->8001/tcp, [::]:8001->8001/tcp
+paylink-clean-topupnet-1    paylink-clean-topupnet    "uvicorn app.modulesÔÇª"   topupnet    7 minutes ago    Up 7 minutes (healthy)    0.0.0.0:8003->8003/tcp, [::]:8003->8003/tcp
+app-1  | INFO:     127.0.0.1:56760 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:33512 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:39564 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     172.19.0.1:42534 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     172.19.0.1:42534 - "GET /v1/models HTTP/1.1" 404 Not Found
+app-1  | INFO:     127.0.0.1:34316 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:34328 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:58756 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:56454 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     172.19.0.1:45714 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     172.19.0.1:45714 - "GET /v1/models HTTP/1.1" 404 Not Found
+app-1  | INFO:     127.0.0.1:52110 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:52120 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:51682 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:51326 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     172.19.0.1:52432 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     172.19.0.1:52432 - "GET /v1/models HTTP/1.1" 404 Not Found
+app-1  | INFO:     127.0.0.1:53534 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:32898 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:32912 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     172.19.0.1:34688 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     172.19.0.1:57580 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:49720 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     172.19.0.1:57580 - "GET /v1/models HTTP/1.1" 404 Not Found
+app-1  | INFO:     127.0.0.1:54578 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:57776 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:34342 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     127.0.0.1:34346 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     172.19.0.1:42460 - "GET /health HTTP/1.1" 200 OK
+app-1  | INFO:     172.19.0.1:42460 - "GET /v1/models HTTP/1.1" 404 Not Found
+exit=0
+
+--- $ cd C:\Users\Dell\AppData\Local\Temp\paylink-clean; $env:POSTGRES_HOST_PORT='5433'; docker compose down (without -v) ---
+ Container paylink-clean-app-1 Stopping 
+ Container paylink-clean-app-1 Stopped 
+ Container paylink-clean-app-1 Removing 
+ Container paylink-clean-app-1 Removed 
+ Container paylink-clean-aquaco-1 Stopping 
+ Container paylink-clean-db-1 Stopping 
+ Container paylink-clean-topupnet-1 Stopping 
+ Container paylink-clean-electroco-1 Stopping 
+ Container paylink-clean-db-1 Stopped 
+ Container paylink-clean-db-1 Removing 
+ Container paylink-clean-db-1 Removed 
+ Container paylink-clean-aquaco-1 Stopped 
+ Container paylink-clean-aquaco-1 Removing 
+ Container paylink-clean-electroco-1 Stopped 
+ Container paylink-clean-electroco-1 Removing 
+ Container paylink-clean-aquaco-1 Removed 
+ Container paylink-clean-topupnet-1 Stopped 
+ Container paylink-clean-topupnet-1 Removing 
+ Container paylink-clean-electroco-1 Removed 
+ Container paylink-clean-topupnet-1 Removed 
+ Network paylink-clean_default Removing 
+ Network paylink-clean_default Removed 
+exit=0

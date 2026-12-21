@@ -1,0 +1,99 @@
+{
+  "achieved_rate_per_second": 0.99,
+  "base_url": "http://localhost:8000",
+  "bill_amount": "5.00",
+  "catalog_seed": {
+    "created_billers": [],
+    "created_fee_rules": [],
+    "created_services": [],
+    "existing_billers": [
+      "ELECTROCO",
+      "AQUACO",
+      "TOPUPNET"
+    ],
+    "existing_fee_rules": [
+      "ELECTROCO:ELECTRICITY:FIXED",
+      "AQUACO:WATER:FIXED",
+      "TOPUPNET:MOBILE:PERCENTAGE"
+    ],
+    "existing_services": [
+      "ELECTROCO/POSTPAID_ELECTRICITY",
+      "AQUACO/WATER_BILL",
+      "TOPUPNET/PREPAID_TOPUP"
+    ],
+    "notes": [
+      "Skipped fee rule INTERNET:TIERED: no biller with category INTERNET. Create the biller first, then re-run the seed command."
+    ]
+  },
+  "client_timeout_seconds": 45.0,
+  "command": "scripts/load_test.py --base-url http://localhost:8000 --rate 1 --duration 60 --timeout 45 --users 25 --max-in-flight 200 --output-dir docs/evidence",
+  "counts": {
+    "2xx": 60,
+    "4xx": 0,
+    "5xx": 0,
+    "errors": 0,
+    "sent": 60,
+    "skipped_due_to_cap": 0,
+    "timeouts": 0
+  },
+  "duration_seconds": 60.0,
+  "ended_at": "2026-12-18T08:23:29.012130+00:00",
+  "error_groups": [],
+  "git_commit": "6467f5e",
+  "latency_seconds": {
+    "max": 3.3852531999873463,
+    "p50": 1.7308761999884155,
+    "p95": 2.9434876999875996,
+    "p99": 3.3852531999873463
+  },
+  "load_window_seconds": 60.4293,
+  "max_in_flight": 200,
+  "notes": [
+    "Tokens were minted locally with app.core.security.create_access_token because the public API has no login endpoint; the secret is read from JWT_SECRET_KEY (or SECRET_KEY) in the environment, never hardcoded.",
+    "Catalog and fee rows were ensured with the idempotent seeder because the public API exposes no fee-rule endpoint; user registration, KYC verification, and wallet top-ups used public HTTP endpoints only.",
+    "MissingGreenlet text was not visible in response bodies in this run."
+  ],
+  "planned_requests": 60,
+  "rate_per_second": 1.0,
+  "registered_user_ids": [
+    2776,
+    2777,
+    2778,
+    2779,
+    2780,
+    2781,
+    2782,
+    2783,
+    2784,
+    2785,
+    2786,
+    2787,
+    2788,
+    2789,
+    2790,
+    2791,
+    2792,
+    2793,
+    2794,
+    2795,
+    2796,
+    2797,
+    2798,
+    2799,
+    2800
+  ],
+  "schema_version": 1,
+  "started_at": "2026-12-18T08:22:01.511297+00:00",
+  "success_rate_percent": 100.0,
+  "target": {
+    "biller_code": "AQUACO",
+    "category": "WATER",
+    "customer_account_number": "87654321",
+    "extra_fields": {
+      "water_account_number": "87654321"
+    },
+    "service_code": "WATER_BILL"
+  },
+  "token_source": "Tokens were minted locally with app.core.security.create_access_token because the public API has no login endpoint; the secret is read from JWT_SECRET_KEY (or SECRET_KEY) in the environment, never hardcoded.",
+  "users": 25
+}
